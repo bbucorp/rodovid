@@ -333,3 +333,26 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 .cloud-msg { margin: 0; color: var(--muted, #6b6f76); line-height: 1.5; }
 .cloud-box .btn { min-width: 220px; justify-content: center; }
 .cloud-locked body > :not(.cloud-gate) { visibility: hidden; }
+
+/* Пряма лінія у повному дереві */
+#links path.direct { stroke: #16705c; stroke-width: var(--direct-width, 4px); stroke-linecap: round; }
+#links path:not(.direct):not(.hl):not(.rel) { stroke-width: var(--branch-width, 2px); }
+#links path.rel { stroke-width: max(5px, var(--direct-width, 5px)); }
+.view-actions .btn.wide { flex-basis: 100%; white-space: normal; }
+.card.direct { background: #f0faf5; border: 2px solid #30836e; }
+.card.origin { background: #164f43; color: white; border-color: #164f43; }
+.card.origin .surname, .card.origin .patronymic, .card.origin .years { color: #e6f6ef; }
+.card.collateral:not(.selected) { background: #faf9f7; border-color: #dedbd4; box-shadow: none; }
+.card.collateral .years, .card.collateral .surname { color: #606670; }
+.card.selected { outline: 3px solid #b57824; outline-offset: 3px; }
+#lineBar { position: fixed; left: 14px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 12;
+  display: flex; align-items: center; background: white; border: 1px solid #c6dcd2; border-radius: 24px;
+  box-shadow: var(--shadow); max-width: min(390px, 100vw - 100px); overflow: hidden; }
+#lineBar button { cursor: pointer; background: transparent; border: 0; color: #164f43; height: 44px; }
+#lineHome { font-family: inherit; font-size: 14px; font-weight: 600;
+  padding: 0 12px 0 16px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#lineHome::before { content: ''; display: inline-block; width: 22px; border-top: 4px solid #16705c;
+  vertical-align: middle; margin-right: 8px; border-radius: 3px; }
+#lineClear { flex: none; width: 44px; font-size: 23px; }
+#lineBar button:hover { background: var(--accent-soft); }
+@media print { #lineBar { display: none; } }
