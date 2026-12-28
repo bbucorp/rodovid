@@ -23,6 +23,7 @@ let compare = null;
 // Підсвічений зв'язок між двома людьми: { a, b, steps: [{ from, to, type: 'U'|'D'|'S' }], nodes }.
 let relation = null;
 let pickFrom = null; // id першої людини, поки обираємо другу
+let pickFiltered = false; // лише ланцюжок після вибору другої людини
 // Дерево предків: { root, visible: Set } — показуємо лише видимих, решту розкриваємо кнопкою «+».
 let focus = null;
 let pendingRestoredFocus = null;
@@ -877,6 +878,20 @@ async function setPersonReview(p, action, button) {
 function render() {
   reviewIndex=Review.childrenIndex(people);
   reviewStates=new Map();
+  // Перевіряємо на повному дереві: під час завантаження версії хтось міг зникнути.
+  if (relation?.filtered && relation.nodes.some(id => !byId.has(id))) clearRelation(false);
+  if (pickFrom && !byId.has(pickFrom)) clearRelation(false);
+  const chainView = !!(relation?.filtered || (pickFrom && pickFiltered));
+  $('#focusBar').hidden = !focus || chainView;
+  if (compare) $('#compareCount').hidden = chainView || compare.filter === 'all';
+  if (relation?.filtered) {
+    const visible = new Set(relation.nodes), P = people, B = byId;
+    people = P.filter(p => visible.has(p.id));
+    byId = new Map(people.map(p => [p.id, p]));
+    try { return renderTree(null); } finally { people = P; byId = B; }
+  }
+  // Під час вибору другої людини доступне все дерево, попередній фільтр зберігається.
+  if (pickFrom && pickFiltered) return renderTree(null);
   if (compare && compare.filter !== 'all') {
     const visible = comparisonVisibleIds(compare.people, compare.root, compare.filter);
     const P = people, B = byId;
@@ -897,8 +912,14 @@ function renderTree(hidden) {
   $('#empty').hidden = people.length > 0;
   const root = compare && compare.filter !== 'all' ? compare.root : focus?.root || lineRoot;
   const direct = root && byId.has(root) ? ancestorsOf(root, new Set([root])) : new Set();
-  const key = 'line-v2:' + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
-  if (key !== layoutKey) { setBaseLayout(cachedLayout(key) || computeLayout(direct)); layoutKey = key; requestDeepLayout(key, direct); }
+  const chain = relation?.filtered ? relation : null;
+  const key = chain ? 'relation-chain:' + JSON.stringify([chain.nodes, chain.steps, people.map(p => [p.id, p.spouseIds])])
+    : 'line-v2:' + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
+  if (key !== layoutKey) {
+    setBaseLayout(chain ? computeRelationLayout(chain) : cachedLayout(key) || computeLayout(direct));
+    layoutKey = key;
+    if (!chain) requestDeepLayout(key, direct);
+  }
   else if (shownFlip !== flipped) setBaseLayout(baseLayout);
   linksEl.setAttribute('width', layout.width);
   linksEl.setAttribute('height', layout.height);
@@ -915,7 +936,7 @@ function renderTree(hidden) {
   }
   const onLine = (p) => p.cls ? pairs.has(JSON.stringify([...p.ids].sort()))
     : p.children ? p.children.some((id) => direct.has(id)) : direct.has(p.child);
-  const tagged = layout.paths.map((p) => ({ p, rel: !!relation && isRelationPath(p), main: !!accent && onLine(p) }));
+  const tagged = layout.paths.map((p) => ({ p, rel: !!chain || (!!relation && isRelationPath(p)), main: !!accent && onLine(p) }));
   tagged.sort((x, y) => x.rel - y.rel || x.main - y.main); // підсвічені лінії — поверх інших
   document.documentElement.classList.toggle('relating', !!relation);
   linksEl.innerHTML = tagged
@@ -1109,7 +1130,7 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 $('#zoomIn').onclick = () => zoomAt(1.25, viewport.clientWidth / 2, viewport.clientHeight / 2);
 $('#zoomOut').onclick = () => zoomAt(0.8, viewport.clientWidth / 2, viewport.clientHeight / 2);
-$('#fitBtn').onclick = () => fit();
+$('#fitBtn').onclick = () => relation?.filtered ? fitNodes(relation.nodes) : fit();
 const flipBtn = $('#flipBtn');
 const syncFlipBtn = () => {
   flipBtn.classList.toggle('active', flipped);
@@ -1121,18 +1142,30 @@ flipBtn.onclick = () => {
   storage.set('rodovid.flipped', flipped ? '1' : '0');
   syncFlipBtn();
   render();
-  fit();
+  if (relation?.filtered) fitNodes(relation.nodes); else fit();
 };
 
 /* ---------------- details panel ---------------- */
 function select(id) {
-  // Пошук і переходи в картці залишаються доступними навіть для прихованих людей.
-  revealInComparison([id]);
-  if (focus && !focus.visible.has(id)) revealInFocus(id);
-  if (pickFrom) { const a = pickFrom; finishPick(); if (a !== id) return showRelation(a, id); }
+  if (!byId.has(id)) return false;
+  if (pickFrom) {
+    const a = pickFrom, filtered = pickFiltered;
+    finishPick(false);
+    if (a !== id) { showRelation(a, id, filtered); return false; }
+  }
+  if (relation?.filtered && !relation.nodes.includes(id)) {
+    clearRelation(false);
+    toast('Фільтр зв’язку знято для переходу до іншої людини');
+  }
+  // Картки ланцюжка відкриваються без зміни попередніх фільтрів дерева.
+  if (!relation?.filtered) {
+    revealInComparison([id]);
+    if (focus && !focus.visible.has(id)) revealInFocus(id);
+  }
   selectedId = id;
   render();
   renderPanel();
+  return true;
 }
 
 function closePanel() {
@@ -1401,6 +1434,7 @@ function renderPanel() {
   const p = byId.get(selectedId);
   if (!p) return closePanel();
   const panel = $('#panel');
+  const actionsOpen = panel.hidden || tabPerson !== p.id || panel.querySelector('.person-options')?.open !== false;
   if (tabPerson !== p.id) { tabPerson=p.id; personTab='description'; panel.scrollTop=0; }
   const fact = (label, ...vals) => {
     const v = vals.filter(Boolean).join(', ');
@@ -1417,12 +1451,13 @@ function renderPanel() {
       <div><h2>${esc(fullName(p))}</h2>
       <div class="sub">${p.maidenName ? `дів. ${esc(p.maidenName)} · ` : ''}${esc(years(p))}</div></div>
     </div>
-    <div class="person-tools">${reviewPanel(p)}<details class="person-options"><summary>Дії</summary>
+    <div class="person-tools">${reviewPanel(p)}<details class="person-options"${actionsOpen ? ' open' : ''}><summary>Дії</summary>
     <div class="view-actions">
       ${!focus && !compare ? `<button class="btn wide" data-act="pin">${lineRoot === p.id ? 'Прибрати акцент' : 'Пряма лінія від цієї людини'}</button>` : ''}
       <button class="btn" data-act="focus">🌳 Дерево предків</button>
       <button class="btn" data-act="lineage">⬆ Виділити предків</button>
       <button class="btn" data-act="relate">🔗 Зв'язок з…</button>
+      <button class="btn" data-act="relate-filter">🔗 Зв'язок + фільтр</button>
     </div>
     ${readOnly() ? '' : `<div class="p-actions">
       <button class="btn primary wide" data-act="edit">Редагувати</button>
@@ -1491,14 +1526,14 @@ $('#panelBody').addEventListener('click', async (e) => {
     return showPersonTab(key);
   }
   const go = e.target.closest('[data-goto]');
-  if (go) { select(go.dataset.goto); centerOn(go.dataset.goto); return; }
+  if (go) { if (select(go.dataset.goto)) centerOn(go.dataset.goto); return; }
   const act = e.target.closest('[data-act]');
   if (!act) return;
   const p = byId.get(selectedId);
   const a = act.dataset.act;
   if (a === 'document-review') return setDocumentReview(p,act);
   if (a === 'confirm-review' || a === 'reopen-review') return setPersonReview(p,a==='confirm-review'?'confirm':'reopen',act);
-  if (a === 'relate') return startPick(p.id);
+  if (a === 'relate' || a === 'relate-filter') return startPick(p.id, a === 'relate-filter');
   if (a === 'pin') return pinLine(lineRoot === p.id ? null : p.id);
   if (a === 'focus') return startFocus(p.id);
   if (a === 'lineage') return showLineage(p.id);
@@ -1549,6 +1584,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (pickFrom) return finishPick();
+  if (relation?.filtered && $('#editor').hidden && $('#settings').hidden && $('#versions').hidden) return clearRelation();
   if (focus && $('#panel').hidden && $('#editor').hidden && $('#settings').hidden && $('#versions').hidden) return exitFocus();
   if (compare && compare.filter !== 'all' && $('#panel').hidden && $('#editor').hidden && $('#settings').hidden && $('#versions').hidden && !relation) return setComparisonFilter('all');
   if (relation && $('#editor').hidden && $('#settings').hidden && $('#versions').hidden) return clearRelation();
@@ -1827,8 +1863,7 @@ searchResults.addEventListener('pointerdown', (e) => {
   searchInput.value = '';
   searchResults.hidden = true;
   searchInput.blur();
-  select(b.dataset.goto);
-  centerOn(b.dataset.goto);
+  if (select(b.dataset.goto)) centerOn(b.dataset.goto);
 });
 searchInput.addEventListener('blur', () => setTimeout(() => (searchResults.hidden = true), 150));
 
@@ -1969,6 +2004,7 @@ async function switchTo(id) {
   try {
     await api('POST', '/api/versions/switch', { id });
     exitCompare(false);
+    clearRelation(false);
     closePanel();
     $('#versions').hidden = true;
     firstLoad = true;
@@ -2250,28 +2286,40 @@ function updateCompareBarHeight() {
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateCompareBarHeight).observe($('#compareBar'));
 
 /* ---------------- зв'язок між двома людьми ---------------- */
-function startPick(id) {
+function startPick(id, filtered = false) {
+  const wasFiltered = !!relation?.filtered;
   pickFrom = id;
+  pickFiltered = filtered;
   relation = null;
   $('#panel').hidden = true;
   selectedId = id;
+  if (!filtered) {
+    revealInComparison([id]);
+    if (focus && !focus.visible.has(id)) revealInFocus(id);
+  }
   render();
-  $('#relationText').innerHTML = `Оберіть другу людину для <b>${esc(shortName(byId.get(id)))}</b> — торкніться картки або знайдіть у пошуку`;
+  if (filtered || wasFiltered) fit();
+  $('#relationText').innerHTML = `Оберіть другу людину для <b>${esc(shortName(byId.get(id)))}</b> — торкніться картки або знайдіть у пошуку${filtered ? ' (лише ланцюжок)' : ''}`;
   $('#relationDetails').hidden = true;
   $('#relationBar').hidden = false;
 }
 
-function finishPick() {
+function finishPick(rerender = true) {
+  const wasFiltered = pickFiltered;
   pickFrom = null;
+  pickFiltered = false;
   if (!relation) $('#relationBar').hidden = true;
+  if (rerender) { selectedId = null; render(); if (wasFiltered) fit(); }
 }
 
 function clearRelation(rerender = true) {
+  const wasFiltered = !!(relation?.filtered || pickFiltered);
   relation = null;
   pickFrom = null;
+  pickFiltered = false;
   $('#relationBar').hidden = true;
   document.documentElement.classList.remove('relating');
-  if (rerender) { closePanel(); render(); }
+  if (rerender) { selectedId = null; $('#panel').hidden = true; render(); if (wasFiltered) fit(); }
 }
 
 // Найкоротший шлях родинними зв'язками; шлюбні кроки трохи «дорожчі», щоб перевага була кровному спорідненню.
@@ -2355,7 +2403,7 @@ const stepWord = (type, id) => {
   return type === 'U' ? t('батько', 'мати', 'батько / мати') : type === 'D' ? t('син', 'донька', 'дитина') : t('чоловік', 'дружина', 'подружжя');
 };
 
-function showRelation(a, b) {
+function showRelation(a, b, filtered = false) {
   const steps = findRelationPath(a, b);
   const A = byId.get(a), B = byId.get(b);
   if (!steps) {
@@ -2365,19 +2413,51 @@ function showRelation(a, b) {
     $('#relationBar').hidden = false;
     selectedId = null;
     render();
+    if (filtered) fit();
     return;
   }
-  relation = { a, b, steps, nodes: [a, ...steps.map((s) => s.to)], term: kinshipTerm(steps, a, b) };
-  revealInComparison(relation.nodes);
-  if (focus) { relation.nodes.forEach((id) => focus.visible.add(id)); updateFocusBar(); }
+  relation = { a, b, steps, nodes: [a, ...steps.map((s) => s.to)], term: kinshipTerm(steps, a, b), filtered };
+  if (!filtered) {
+    revealInComparison(relation.nodes);
+    if (focus) { relation.nodes.forEach((id) => focus.visible.add(id)); updateFocusBar(); }
+  }
   selectedId = null;
-  $('#relationText').innerHTML = `<b>${esc(shortName(B))}</b> — ${esc(relation.term)} для <b>${esc(shortName(A))}</b>`;
+  $('#relationText').innerHTML = `<b>${esc(shortName(B))}</b> — ${esc(relation.term)} для <b>${esc(shortName(A))}</b>${filtered ? ' · лише ланцюжок (' + relation.nodes.length + ' карток)' : ''}`;
   $('#relationDetails').textContent = 'Ланцюжок';
   $('#relationDetails').hidden = false;
   $('#relationBar').hidden = false;
   render();
-  showRelationPanel();
+  if (filtered) $('#panel').hidden = true;
+  else showRelationPanel();
   fitNodes(relation.nodes);
+}
+
+// Окрема компактна схема для знайденого шляху: лише його кроки, навіть якщо
+// ці дві людини мають інші спільні зв’язки або спільна дитина не входить у шлях.
+function computeRelationLayout(chain) {
+  let gen = 0;
+  const levels = [gen];
+  for (const step of chain.steps) {
+    gen += step.type === 'U' ? -1 : step.type === 'D' ? 1 : 0;
+    levels.push(gen);
+  }
+  const low = Math.min(...levels), high = Math.max(...levels);
+  const pos = new Map(chain.nodes.map((id,i) => [id, {
+    x: PAD + i * (CW + 48), y: PAD + (levels[i] - low) * (CH + ROW_GAP),
+  }]));
+  const paths = chain.steps.map(({from,to,type}) => {
+    const a=pos.get(from), b=pos.get(to);
+    if (type === 'S') {
+      const spouse = spousesOf(byId.get(from)).includes(to) || spousesOf(byId.get(to)).includes(from);
+      return { ids:[from,to], cls:spouse?'spouse':'partner', d:`M${a.x+CW} ${a.y+CH/2}H${b.x}` };
+    }
+    const downward = type === 'D';
+    const ay = a.y + (downward ? CH : 0), by = b.y + (downward ? 0 : CH);
+    return {ids:[from,to],d:`M${a.x+CW/2} ${ay}V${(ay+by)/2}H${b.x+CW/2}V${by}`};
+  });
+  const width = PAD*2 + CW + (chain.nodes.length-1)*(CW+48);
+  const height = PAD*2 + CH + (high-low)*(CH+ROW_GAP);
+  return {pos,paths,labels:[],width,height,mirrorH:height,isolated:[],deep:true,cost:0,crossings:0};
 }
 
 function showRelationPanel() {
@@ -2400,8 +2480,8 @@ function showRelationPanel() {
       ${chip(a)}
       ${steps.map((s) => `<div class="rel-step">↓ ${esc(stepWord(s.type, s.to))}</div>${chip(s.to)}`).join('')}
     </div>
-    <p class="hint">${steps.length} ${steps.length === 1 ? 'крок' : steps.length < 5 ? 'кроки' : 'кроків'} у дереві. Шлях виділено на дереві жирною лінією.</p>
-    <button class="btn wide" data-relclear>Прибрати виділення</button>`;
+    <p class="hint">${steps.length} ${steps.length === 1 ? 'крок' : steps.length < 5 ? 'кроки' : 'кроків'} у дереві. ${relation.filtered ? 'Показано лише картки цього ланцюжка.' : 'Шлях виділено на дереві жирною лінією.'}</p>
+    <button class="btn wide" data-relclear>${relation.filtered ? 'Повернутися до дерева' : 'Прибрати виділення'}</button>`;
   $('#panel').hidden = false;
 }
 
@@ -2411,10 +2491,12 @@ function fitNodes(ids) {
   if (!ps.length) return;
   const x0 = Math.min(...ps.map((p) => p.x)) - 40, x1 = Math.max(...ps.map((p) => p.x + CW)) + 40;
   const y0 = Math.min(...ps.map((p) => p.y)) - 40, y1 = Math.max(...ps.map((p) => p.y + CH)) + 110;
-  const vw = availableWidth(), vh = viewport.clientHeight;
-  view.s = Math.max(minZoom(), Math.min(1, vw / (x1 - x0), vh / (y1 - y0)));
+  const top = relation?.filtered && compare ? ($('#compareBar').offsetHeight || 0) + 20 : 0;
+  const bottom = relation?.filtered ? ($('#relationBar').offsetHeight || 0) + 18 : 0;
+  const vw = availableWidth(), vh = Math.max(1, viewport.clientHeight - top - bottom);
+  view.s = Math.max(Math.min(minZoom(), vh / (y1 - y0)), Math.min(1, vw / (x1 - x0), vh / (y1 - y0)));
   view.x = (vw - (x1 - x0) * view.s) / 2 - x0 * view.s;
-  view.y = (vh - (y1 - y0) * view.s) / 2 - y0 * view.s;
+  view.y = top + (vh - (y1 - y0) * view.s) / 2 - y0 * view.s;
   applyView(true);
 }
 
@@ -2449,6 +2531,7 @@ function showLineage(id) {
   if (focus) { seen.forEach((x) => focus.visible.add(x)); updateFocusBar(); }
   relation = { a: id, b: null, steps, nodes: [...seen], gens, lineage: true };
   pickFrom = null;
+  pickFiltered = false;
   selectedId = null;
   $('#relationText').innerHTML = `Прямі предки <b>${esc(shortName(P))}</b> · ${seen.size - 1}`;
   $('#relationDetails').textContent = 'Список';
@@ -2484,6 +2567,7 @@ function updateFocusBar() {
 }
 
 function startFocus(id) {
+  if (relation?.filtered || pickFiltered) clearRelation(false);
   if (compare) {
     if (byId.get(id)?._diff === 'removed') return toast('Оберіть людину з версії «Стало» для дерева предків', true);
     return setComparisonFilter(compare.filter === 'all' ? 'ancestors' : compare.filter, id);
