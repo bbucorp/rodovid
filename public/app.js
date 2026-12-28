@@ -84,13 +84,15 @@ function siblingsOf(p) {
 }
 
 /* ---------------- layout ---------------- */
-function computeLayout() {
+// Вага прямої гілки впливає на порядок і вирівнювання, але не на склад сімей.
+function computeLayout(direct = new Set()) {
   const hasKids = new Set(people.flatMap((q) => [q.fatherId, q.motherId]).filter(Boolean));
   const isolated = people.filter((p) => !parentsOf(p).length && !spousesOf(p).length && !hasKids.has(p.id))
     .sort((a, b) => fullName(a).localeCompare(fullName(b), 'uk'));
   const isoSet = new Set(isolated.map((p) => p.id));
-  const tree = people.filter((p) => !isoSet.has(p.id));
-  const sorted = [...tree].sort((a, b) => birthKey(a) - birthKey(b) || shortName(a).localeCompare(shortName(b)));
+  const tree = people.filter((p) => !isoSet.has(p.id))
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const sorted = [...tree].sort((a, b) => birthKey(a) - birthKey(b) || shortName(a).localeCompare(shortName(b), "uk"));
 
   const kids = new Map();
   for (const p of tree) for (const q of parentsOf(p)) { if (!kids.has(q)) kids.set(q, []); kids.get(q).push(p.id); }
@@ -258,7 +260,11 @@ function computeLayout() {
     const withKids = u.members.filter((m) => kids.has(m));
     if (!withKids.length) return u.x;
     const ch = [...new Set(withKids.flatMap((m) => kids.get(m)))];
-    return mean(ch.map(cx)) - mean(withKids.map(offset));
+    // Додаткова вага утримує батьків ближче до дитини на прямій лінії.
+    const main = ch.filter((id) => direct.has(id));
+    const target = main.length
+      ? (mean(ch.map(cx)) + mean(main.map(cx))) / 2 : mean(ch.map(cx));
+    return target - mean(withKids.map(offset));
   };
   const topDown = (reorder) => {
     for (let g = 1; g < rows.length; g++) {
@@ -366,11 +372,11 @@ function computeLayout() {
       } else {
         parents.forEach((id) => { vs(px(id), py(id) + CH, busY, key); hs(busY, px(id), ox, key); });
       }
-      if (g.sameUnit) paths.push({ d: trunk, ids: parents });
+      if (g.sameUnit) paths.push({ d: trunk, ids: parents, children });
       // Окремий відрізок від кожного з батьків — щоб можна було підсвітити лише одного.
-      else parents.forEach((id) => paths.push({ d: `M${px(id)} ${py(id) + CH}V${busY}H${ox}`, ids: parents, via: id }));
+      else parents.forEach((id) => paths.push({ d: `M${px(id)} ${py(id) + CH}V${busY}H${ox}`, ids: parents, children, via: id }));
       for (const c of children) {
-        paths.push({ d: `M${ox} ${busY}H${px(c)}V${py(c)}`, ids: [...parents, c] });
+        paths.push({ d: `M${ox} ${busY}H${px(c)}V${py(c)}`, ids: [...parents, c], child: c });
         hs(busY, ox, px(c), key);
         vs(px(c), busY, py(c), key);
       }
@@ -404,7 +410,13 @@ function computeLayout() {
       if (p.g !== q.g && Math.abs(p.y - q.y) < 2 && Math.min(p.b, q.b) - Math.max(p.a, q.a) > 1) cross++;
     }
     lastCross = cross;
-    return cross * 100000 + len + inversions() * 3000;
+    let mainSpan = 0;
+    for (const id of direct) {
+      if (!unitOf.has(id)) continue;
+      const x = parentX(id);
+      if (x !== null) mainSpan += Math.abs(cx(id) - x);
+    }
+    return cross * 100000 + len + mainSpan * 2 + inversions() * 3000;
   }
   // Брати й сестри бажано від старшого до молодшого (невідомий рік — без штрафу).
   function inversions() {
@@ -473,7 +485,7 @@ function computeLayout() {
       for (const q of ps) pa += slot.get(q);
       pa /= ps.length;
       const y = slot.get(c);
-      spread += Math.abs(pa - y);
+      spread += Math.abs(pa - y) * (direct.has(c) ? 3 : 1);
       return [pa, y];
     });
     arr.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -679,8 +691,8 @@ function computeLayout() {
     });
   }
 
-  if (tree.length > 2) score();
-  return { pos, paths, labels, width: maxX + PAD, height: maxY + PAD, crossings: lastCross, mirrorH, isolated: isolated.map((p) => p.id) };
+  const cost = tree.length > 2 ? score() : 0;
+  return { pos, paths, labels, width: maxX + PAD, height: maxY + PAD, cost, crossings: lastCross, mirrorH, isolated: isolated.map((p) => p.id) };
 }
 
 /* ---------------- фонове уточнення розкладки ---------------- */
@@ -719,7 +731,7 @@ function getLayoutWorker() {
       ...Object.entries(helpers).map(([n, fn]) => `const ${n} = ${fn.toString()};`),
       computeLayout.toString(),
       'self.onmessage = (e) => { const d = e.data; people = d.people; byId = new Map(people.map((p) => [p.id, p])); ',
-      '  self.__layoutBudget = d.budget; postMessage({ key: d.key, layout: computeLayout() }); };',
+      '  self.__layoutBudget = d.budget; postMessage({ key: d.key, layout: computeLayout(new Set(d.direct)) }); };',
     ].join('\n');
     layoutWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     layoutWorker.onmessage = (e) => {
@@ -728,17 +740,29 @@ function getLayoutWorker() {
       if (key !== layoutKey || !baseLayout) return;
       L.deep = true;
       L.pos = new Map(L.pos);
-      const better = L.crossings < baseLayout.crossings;
+      const better = L.crossings < baseLayout.crossings ||
+        (L.crossings === baseLayout.crossings && L.cost < baseLayout.cost - 1);
       if (better || !baseLayout.deep) saveLayoutCache(key, better ? L : baseLayout);
       baseLayout.deep = true;
-      if (better) { setBaseLayout(L); render(); }
+      if (better) {
+        const anchor = selectedId || focus?.root || lineRoot;
+        const before = layout.pos.get(anchor);
+        setBaseLayout(L);
+        const after = layout.pos.get(anchor);
+        if (before && after) {
+          view.x += (before.x - after.x) * view.s;
+          view.y += (before.y - after.y) * view.s;
+          applyView();
+        }
+        render();
+      }
     };
     layoutWorker.onerror = () => { layoutWorker = false; };
   } catch { layoutWorker = false; }
   return layoutWorker;
 }
 
-function requestDeepLayout(key) {
+function requestDeepLayout(key, direct) {
   if (PRINT || (baseLayout && baseLayout.deep)) return;
   // Попередній розрахунок застарів — зупиняємо його, щоб не стояти в черзі.
   if (layoutWorker && layoutWorker.busy) { layoutWorker.terminate(); layoutWorker = null; }
@@ -747,7 +771,7 @@ function requestDeepLayout(key) {
   const lite = people.map(({ id, fatherId, motherId, spouseIds, gender, birthDate, firstName, lastName, patronymic }) =>
     ({ id, fatherId, motherId, spouseIds, gender, birthDate, firstName, lastName, patronymic }));
   w.busy = true;
-  w.postMessage({ key, people: lite, budget: DEEP_BUDGET });
+  w.postMessage({ key, people: lite, direct: [...direct], budget: DEEP_BUDGET });
 }
 
 // Перевернутий вигляд (наймолодші зверху) — дзеркало тієї ж розкладки, тож оптимізація спільна для обох напрямків.
@@ -765,6 +789,44 @@ function mirrorLayout(L) {
 let baseLayout = null, shownFlip = null;
 function setBaseLayout(L) { baseLayout = L; layout = flipped ? mirrorLayout(L) : L; shownFlip = flipped; }
 
+// Вибір зберігається лише в цьому браузері. Порожній рядок вимикає акцент.
+const lineKey = 'rodovid.lineRoot';
+let lineRoot = null;
+function chooseRoot() {
+  const saved = storage.get(lineKey);
+  if (PRINT || saved === '') return null;
+  if (saved && byId.has(saved)) return saved;
+  // За замовчуванням — людина з найбільшою кількістю відомих предків.
+  const parents = new Set(people.flatMap(parentsOf));
+  let best = null, count = 0;
+  for (const p of people) {
+    if (parents.has(p.id)) continue;
+    const n = ancestorsOf(p.id).size;
+    if (n > count) { best = p.id; count = n; }
+  }
+  return best;
+}
+
+function pinLine(id) {
+  clearRelation(false);
+  selectedId = null;
+  $('#panel').hidden = true;
+  lineRoot = id;
+  storage.set(lineKey, id || '');
+  render();
+  if (id) {
+    fitNodes([id, ...ancestorsOf(id)]);
+    if (view.s < 0.35) centerOn(id);
+  }
+  else fit();
+}
+
+$('#lineClear').onclick = () => pinLine(null);
+$('#lineHome').onclick = () => {
+  closePanel();
+  centerOn(lineRoot);
+};
+
 /* ---------------- render ---------------- */
 function render() {
   if (!focus) return renderTree(null);
@@ -778,22 +840,36 @@ function render() {
 
 function renderTree(hidden) {
   $('#empty').hidden = people.length > 0;
-  const key = JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
-  if (key !== layoutKey) { setBaseLayout(cachedLayout(key) || computeLayout()); layoutKey = key; requestDeepLayout(key); }
+  const root = focus?.root || lineRoot;
+  const direct = root && byId.has(root) ? ancestorsOf(root, new Set([root])) : new Set();
+  const key = 'line-v2:' + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
+  if (key !== layoutKey) { setBaseLayout(cachedLayout(key) || computeLayout(direct)); layoutKey = key; requestDeepLayout(key, direct); }
   else if (shownFlip !== flipped) setBaseLayout(baseLayout);
   linksEl.setAttribute('width', layout.width);
   linksEl.setAttribute('height', layout.height);
   if (relation && (!byId.has(relation.a) || (relation.b && !byId.has(relation.b)))) clearRelation(false);
   const relNodes = relation ? new Set(relation.nodes) : null;
-  const tagged = layout.paths.map((p) => ({ p, rel: !!relation && isRelationPath(p) }));
-  tagged.sort((x, y) => x.rel - y.rel); // підсвічені лінії — поверх інших
+  const accent = direct.size && !relation && !pickFrom && !compare;
+  $('#lineBar').hidden = !accent || !!focus;
+  if (accent) $('#lineHome').textContent = 'Пряма лінія · ' + shortName(byId.get(root));
+  // Шлюб не є доказом споріднення. Підсвічуємо тільки спільних батьків прямої дитини.
+  const pairs = new Set();
+  for (const id of direct) {
+    const ps = parentsOf(byId.get(id));
+    if (ps.length === 2) pairs.add(JSON.stringify(ps.sort()));
+  }
+  const onLine = (p) => p.cls ? pairs.has(JSON.stringify([...p.ids].sort()))
+    : p.children ? p.children.some((id) => direct.has(id)) : direct.has(p.child);
+  const tagged = layout.paths.map((p) => ({ p, rel: !!relation && isRelationPath(p), main: !!accent && onLine(p) }));
+  tagged.sort((x, y) => x.rel - y.rel || x.main - y.main); // підсвічені лінії — поверх інших
   document.documentElement.classList.toggle('relating', !!relation);
   linksEl.innerHTML = tagged
-    .map(({ p, rel }) => `<path d="${p.d}" class="${p.cls || ''}${rel ? ' rel' : selectedId && !relation && p.ids.includes(selectedId) ? ' hl' : ''}"/>`)
+    .map(({ p, rel, main }) => `<path d="${p.d}" class="${p.cls || ''}${rel ? ' rel' : main ? ' direct' : selectedId && !relation && p.ids.includes(selectedId) ? ' hl' : ''}"/>`)
     .join('') + layout.labels.map((l) => `<text x="${l.x}" y="${l.y}">${esc(l.text)}</text>`).join('');
   cardsEl.innerHTML = people.map((p) => {
     const { x, y } = layout.pos.get(p.id);
     const cls = ['card', p.gender, p.deathDate ? 'deceased' : '', p.id === selectedId ? 'selected' : '', p._diff ? 'diff-' + p._diff : '',
+      accent ? (p.id === root ? 'direct origin' : direct.has(p.id) ? 'direct' : 'collateral') : '',
       relNodes && relNodes.has(p.id) ? 'on-path' : '', relation && (p.id === relation.a || p.id === relation.b) ? 'rel-end' : ''].join(' ');
     return `<div class="${cls}" data-id="${p.id}" style="left:${x}px;top:${y}px">
       ${avatar(p)}
@@ -828,6 +904,9 @@ function preparePrint() {
 
 function applyView(animate) {
   if (PRINT) return;
+  // На загальному плані тонкі зв’язки не мають зникати або зливатися.
+  linksEl.style.setProperty('--branch-width', Math.max(2, 0.75 / view.s) + 'px');
+  linksEl.style.setProperty('--direct-width', Math.max(4, 2 / view.s) + 'px');
   canvas.style.transition = animate ? 'transform .35s ease' : '';
   canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
 }
@@ -837,10 +916,15 @@ function availableWidth() {
   return !$('#panel').hidden && w > 700 ? w - 400 : w;
 }
 
+function minZoom() {
+  if (!layout) return 0.15;
+  return Math.min(0.15, availableWidth() / layout.width, viewport.clientHeight / layout.height);
+}
+
 function fit(animate = true) {
   if (!layout || !people.length) return;
   const vw = availableWidth(), vh = viewport.clientHeight;
-  view.s = Math.max(0.15, Math.min(1, vw / layout.width, vh / layout.height));
+  view.s = Math.max(minZoom(), Math.min(1, vw / layout.width, vh / layout.height));
   view.x = (vw - layout.width * view.s) / 2;
   view.y = Math.max(0, (vh - layout.height * view.s) / 2);
   applyView(animate);
@@ -857,7 +941,7 @@ function centerOn(id) {
 }
 
 function zoomAt(factor, px, py) {
-  const s = Math.max(0.15, Math.min(2.5, view.s * factor));
+  const s = Math.max(minZoom(), Math.min(2.5, view.s * factor));
   view.x = px - ((px - view.x) / view.s) * s;
   view.y = py - ((py - view.y) / view.s) * s;
   view.s = s;
@@ -869,10 +953,18 @@ async function load() {
     const d = STATIC || (compare ? { people: compare.people } : await api('GET', '/api/people'));
     people = d.people;
     byId = new Map(people.map((p) => [p.id, p]));
+    lineRoot = chooseRoot();
     if (selectedId && !byId.has(selectedId)) closePanel();
     render();
     if (selectedId) renderPanel();
-    if (firstLoad) { firstLoad = false; if (PRINT) preparePrint(); else fit(false); }
+    if (firstLoad) {
+      firstLoad = false;
+      if (PRINT) preparePrint();
+      else {
+        fit(false);
+        if (lineRoot && view.s < 0.35) centerOn(lineRoot);
+      }
+    }
   } catch (e) {
     toast(e.message, true);
   }
@@ -921,7 +1013,7 @@ viewport.addEventListener('pointermove', (e) => {
     gesture.moved = true;
     const d0 = Math.hypot(a0.x - b0.x, a0.y - b0.y) || 1, d1 = Math.hypot(a1.x - b1.x, a1.y - b1.y);
     const m0 = { x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 }, m1 = { x: (a1.x + b1.x) / 2, y: (a1.y + b1.y) / 2 };
-    const s = Math.max(0.15, Math.min(2.5, gesture.view.s * (d1 / d0)));
+    const s = Math.max(minZoom(), Math.min(2.5, gesture.view.s * (d1 / d0)));
     const wx = (m0.x - gesture.view.x) / gesture.view.s, wy = (m0.y - gesture.view.y) / gesture.view.s;
     view.s = s; view.x = m1.x - wx * s; view.y = m1.y - wy * s;
     applyView();
@@ -1007,6 +1099,7 @@ function renderPanel() {
       ${p.summary ? `<div class="summary">${esc(p.summary)}</div>` : ''}
     </div>
     <div class="view-actions">
+      ${!focus && !compare ? `<button class="btn wide" data-act="pin">${lineRoot === p.id ? 'Прибрати акцент' : 'Пряма лінія від цієї людини'}</button>` : ''}
       <button class="btn" data-act="focus">🌳 Дерево предків</button>
       <button class="btn" data-act="lineage">⬆ Виділити предків</button>
       <button class="btn" data-act="relate">🔗 Зв'язок з…</button>
@@ -1044,6 +1137,7 @@ $('#panelBody').addEventListener('click', async (e) => {
   const p = byId.get(selectedId);
   const a = act.dataset.act;
   if (a === 'relate') return startPick(p.id);
+  if (a === 'pin') return pinLine(lineRoot === p.id ? null : p.id);
   if (a === 'focus') return startFocus(p.id);
   if (a === 'lineage') return showLineage(p.id);
   if (a === 'edit') openEditor(p);
@@ -1733,7 +1827,7 @@ function fitNodes(ids) {
   const x0 = Math.min(...ps.map((p) => p.x)) - 40, x1 = Math.max(...ps.map((p) => p.x + CW)) + 40;
   const y0 = Math.min(...ps.map((p) => p.y)) - 40, y1 = Math.max(...ps.map((p) => p.y + CH)) + 110;
   const vw = availableWidth(), vh = viewport.clientHeight;
-  view.s = Math.max(0.15, Math.min(1, vw / (x1 - x0), vh / (y1 - y0)));
+  view.s = Math.max(minZoom(), Math.min(1, vw / (x1 - x0), vh / (y1 - y0)));
   view.x = (vw - (x1 - x0) * view.s) / 2 - x0 * view.s;
   view.y = (vh - (y1 - y0) * view.s) / 2 - y0 * view.s;
   applyView(true);
