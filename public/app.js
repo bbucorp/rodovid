@@ -25,6 +25,7 @@ let relation = null;
 let pickFrom = null; // id першої людини, поки обираємо другу
 // Дерево предків: { root, visible: Set } — показуємо лише видимих, решту розкриваємо кнопкою «+».
 let focus = null;
+let pendingRestoredFocus = null;
 const readOnly = () => !!STATIC || !!compare;
 const storage = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 let flipped = STATIC && 'flipped' in STATIC ? !!STATIC.flipped : storage.get('rodovid.flipped') === '1';
@@ -876,6 +877,13 @@ async function setPersonReview(p, action, button) {
 function render() {
   reviewIndex=Review.childrenIndex(people);
   reviewStates=new Map();
+  if (compare && compare.filter !== 'all') {
+    const visible = comparisonVisibleIds(compare.people, compare.root, compare.filter);
+    const P = people, B = byId;
+    people = P.filter((p) => visible.has(p.id));
+    byId = new Map(people.map((p) => [p.id, p]));
+    try { return renderTree(null); } finally { people = P; byId = B; }
+  }
   if (!focus) return renderTree(null);
   // Кількість прихованих родичів рахуємо на повних даних, а малюємо лише видимих.
   const hidden = new Map([...focus.visible].filter((id) => byId.has(id)).map((id) => [id, hiddenRelatives(id).length]));
@@ -887,7 +895,7 @@ function render() {
 
 function renderTree(hidden) {
   $('#empty').hidden = people.length > 0;
-  const root = focus?.root || lineRoot;
+  const root = compare && compare.filter !== 'all' ? compare.root : focus?.root || lineRoot;
   const direct = root && byId.has(root) ? ancestorsOf(root, new Set([root])) : new Set();
   const key = 'line-v2:' + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
   if (key !== layoutKey) { setBaseLayout(cachedLayout(key) || computeLayout(direct)); layoutKey = key; requestDeepLayout(key, direct); }
@@ -971,10 +979,11 @@ function minZoom() {
 
 function fit(animate = true) {
   if (!layout || !people.length) return;
-  const vw = availableWidth(), vh = viewport.clientHeight;
-  view.s = Math.max(minZoom(), Math.min(1, vw / layout.width, vh / layout.height));
+  const inset = compare ? ($('#compareBar').offsetHeight || 0) + 20 : 0;
+  const vw = availableWidth(), vh = Math.max(1, viewport.clientHeight - inset);
+  view.s = Math.max(Math.min(minZoom(), vh / layout.height), Math.min(1, vw / layout.width, vh / layout.height));
   view.x = (vw - layout.width * view.s) / 2;
-  view.y = Math.max(0, (vh - layout.height * view.s) / 2);
+  view.y = inset + Math.max(0, (vh - layout.height * view.s) / 2);
   applyView(animate);
 }
 
@@ -1003,6 +1012,16 @@ async function load() {
     reviewVersion = d.version || null;
     byId = new Map(people.map((p) => [p.id, p]));
     lineRoot = chooseRoot();
+    if (pendingRestoredFocus && !compare) {
+      const old = pendingRestoredFocus;
+      pendingRestoredFocus = null;
+      if (byId.has(old.root)) {
+        focus = { root: old.root, visible: new Set([...old.visible].filter(id => byId.has(id))) };
+        document.documentElement.classList.add('focusing');
+        $('#focusBar').hidden = false;
+        updateFocusBar();
+      }
+    }
     if (selectedId && !byId.has(selectedId)) closePanel();
     render();
     if (selectedId) renderPanel();
@@ -1107,6 +1126,8 @@ flipBtn.onclick = () => {
 
 /* ---------------- details panel ---------------- */
 function select(id) {
+  // Пошук і переходи в картці залишаються доступними навіть для прихованих людей.
+  revealInComparison([id]);
   if (focus && !focus.visible.has(id)) revealInFocus(id);
   if (pickFrom) { const a = pickFrom; finishPick(); if (a !== id) return showRelation(a, id); }
   selectedId = id;
@@ -1529,6 +1550,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (pickFrom) return finishPick();
   if (focus && $('#panel').hidden && $('#editor').hidden && $('#settings').hidden && $('#versions').hidden) return exitFocus();
+  if (compare && compare.filter !== 'all' && $('#panel').hidden && $('#editor').hidden && $('#settings').hidden && $('#versions').hidden && !relation) return setComparisonFilter('all');
   if (relation && $('#editor').hidden && $('#settings').hidden && $('#versions').hidden) return clearRelation();
   if (!$('#editor').hidden) $('#editor').hidden = true;
   else if (!$('#settings').hidden) $('#settings').hidden = true;
@@ -2066,16 +2088,101 @@ function diffTrees(A, B) {
   return { people: view, info, added, removed, changed };
 }
 
+// Фільтр використовує предків з версії «Стало». Додані/змінені беруться з усіх гілок.
+function comparisonVisibleIds(rows, root, mode) {
+  if (!mode || mode === 'all') return new Set(rows.map(p => p.id));
+  const current = new Map(rows.filter(p => p._diff !== 'removed').map(p => [p.id, p]));
+  const visible = comparisonAncestors(current, root);
+  for (const p of rows) {
+    if ((p._diff === 'added' && (mode === 'added' || mode === 'both')) ||
+        (p._diff === 'changed' && (mode === 'changed' || mode === 'both'))) visible.add(p.id);
+  }
+  return visible;
+}
+
+function comparisonAncestors(current, root) {
+  const visible = new Set(), stack = [root];
+  while (stack.length) {
+    const id = stack.pop(), p = current.get(id);
+    if (!p || visible.has(id)) continue;
+    visible.add(id);
+    stack.push(p.fatherId, p.motherId);
+  }
+  return visible;
+}
+
+function comparisonRoot(rows, preferred) {
+  const current = rows.filter(p => p._diff !== 'removed');
+  if (current.some(p => p.id === preferred)) return preferred;
+  const parentIds = new Set(current.flatMap(p => [p.fatherId, p.motherId]));
+  const leaves = current.filter(p => !parentIds.has(p.id));
+  // Як у звичайному дереві, за відсутності обраної людини — найдовша відома лінія.
+  const index = new Map(current.map(p => [p.id, p]));
+  let best = current[0]?.id || '', count = -1;
+  for (const p of leaves.length ? leaves : current) {
+    const n = comparisonAncestors(index, p.id).size;
+    if (n > count) { count = n; best = p.id; }
+  }
+  return best;
+}
+
+function syncComparisonFilter() {
+  const filtered = compare.filter !== 'all';
+  $('#compareFilter').value = compare.filter;
+  $('#compareRootField').hidden = !filtered;
+  $('#compareRoot').value = compare.root;
+  $('#compareCount').hidden = !filtered;
+  $('#compareCount').textContent = `Показано ${comparisonVisibleIds(compare.people, compare.root, compare.filter).size} із ${compare.people.length}`;
+  updateCompareBarHeight();
+}
+
+function setComparisonFilter(mode, root = compare?.root) {
+  if (!compare) return;
+  compare.filter = mode;
+  compare.root = root;
+  clearRelation(false);
+  syncComparisonFilter();
+  const visible = comparisonVisibleIds(compare.people, root, mode);
+  if (selectedId && !visible.has(selectedId)) selectedId = null;
+  if (!$('#panel').hidden && !selectedId) showCompareSummary();
+  else { render(); if (selectedId) renderPanel(); }
+  fit();
+}
+
+// Явний перехід до прихованої людини або ланцюжка скидає фільтр, а не губить картку.
+function revealInComparison(ids) {
+  if (!compare || compare.filter === 'all') return;
+  const visible = comparisonVisibleIds(compare.people, compare.root, compare.filter);
+  if (ids.every(id => visible.has(id))) return;
+  compare.filter = 'all';
+  syncComparisonFilter();
+  toast('Показано все дерево для переходу до прихованих людей');
+}
+
 async function startCompare(a, b) {
   try {
     toast('Порівнюємо…');
     const [A, B] = await Promise.all([a, b].map((id) => api('GET', `/api/versions/${encodeURIComponent(id)}/people`)));
-    compare = { a, b, aName: vName(a), bName: vName(b), ...diffTrees(A.people, B.people) };
+    const preferred = focus?.root || compare?.root || lineRoot || storage.get(lineKey);
+    const previousFocus = compare ? compare.previousFocus : focus;
+    const diff = diffTrees(A.people, B.people);
+    const root = comparisonRoot(diff.people, preferred);
+    compare = { a, b, aName: vName(a), bName: vName(b), ...diff, root, filter: focus && root ? 'ancestors' : 'all', previousFocus };
+    focus = null;
+    document.documentElement.classList.remove('focusing');
+    $('#focusBar').hidden = true;
+    clearRelation(false);
+    $('#compareRoot').innerHTML = diff.people.filter(p => p._diff !== 'removed')
+      .sort((x, y) => fullName(x).localeCompare(fullName(y), 'uk'))
+      .map(p => `<option value="${esc(p.id)}">${esc(fullName(p))}${years(p) ? ' · ' + esc(years(p)) : ''}</option>`).join('');
+    $('#compareFilter').disabled = !root;
+    syncComparisonFilter();
     document.documentElement.classList.add('comparing');
     $('#versions').hidden = true;
     $('#compareText').innerHTML = `<b>${esc(compare.aName)}</b> → <b>${esc(compare.bName)}</b>
       <span class="cmp-n added">+${compare.added}</span><span class="cmp-n removed">−${compare.removed}</span><span class="cmp-n changed">~${compare.changed}</span>`;
     $('#compareBar').hidden = false;
+    updateCompareBarHeight();
     firstLoad = true;
     selectedId = null;
     await load();
@@ -2085,8 +2192,13 @@ async function startCompare(a, b) {
 
 function exitCompare(reload = true) {
   if (!compare) return;
+  const previousFocus = compare.previousFocus;
   compare = null;
+  clearRelation(false);
+  // Не переносимо ідентифікатори порівняння в активну версію.
+  focus = null;
   document.documentElement.classList.remove('comparing');
+  if (reload && previousFocus) pendingRestoredFocus = previousFocus;
   $('#compareBar').hidden = true;
   closePanel();
   if (reload) { firstLoad = true; load(); }
@@ -2096,25 +2208,27 @@ function showCompareSummary() {
   if (!compare) return;
   selectedId = null;
   render();
+  const visible = comparisonVisibleIds(compare.people, compare.root, compare.filter);
   const group = (title, kind) => {
-    const list = compare.people.filter((p) => p._diff === kind).sort((x, y) => fullName(x).localeCompare(fullName(y), 'uk'));
+    const list = compare.people.filter((p) => p._diff === kind && visible.has(p.id)).sort((x, y) => fullName(x).localeCompare(fullName(y), 'uk'));
     if (!list.length) return '';
     return `<h4>${title} · ${list.length}</h4><div class="cmp-list">${list.map((p) => `
       <button class="cmp-item ${kind}" data-goto="${p.id}">${avatar(p, 'sm')}<span><b>${esc(fullName(p))}</b>
       ${kind === 'changed' ? `<small>${esc(compare.info.get(p.id).map((c) => c.label).join(', '))}</small>` : `<small>${esc(years(p))}</small>`}</span></button>`).join('')}</div>`;
   };
   const none = !compare.added && !compare.removed && !compare.changed;
+  const noVisibleChanges = !none && !compare.people.some(p => p._diff && visible.has(p.id));
   $('#panelBody').innerHTML = `
     <div class="p-head"><h2>Порівняння версій</h2>
       <div class="sub">«${esc(compare.aName)}» → «${esc(compare.bName)}»</div></div>
-    ${none ? '<p class="cmp-none">Версії однакові — змін немає.</p>' : ''}
+    ${none ? '<p class="cmp-none">Версії однакові — змін немає.</p>' : noVisibleChanges ? '<p class="cmp-none">За цим фільтром змін немає.</p>' : ''}
     <div class="rel">${group('Додано', 'added')}${group('Видалено', 'removed')}${group('Змінено', 'changed')}</div>`;
   $('#panel').hidden = false;
 }
 
 function compareDetails(p) {
   if (!compare) return '';
-  const back = '<button class="link cmp-back" data-cmp="summary">← Усі зміни</button>';
+  const back = '<button class="link cmp-back" data-cmp="summary">← Зміни</button>';
   if (p._diff === 'added') return `${back}<div class="cmp-note added">Є лише у «${esc(compare.bName)}»</div>`;
   if (p._diff === 'removed') return `${back}<div class="cmp-note removed">Є лише у «${esc(compare.aName)}»</div>`;
   const ch = compare.info.get(p.id);
@@ -2127,6 +2241,13 @@ function compareDetails(p) {
 $('#panelBody').addEventListener('click', (e) => { if (e.target.closest('[data-cmp="summary"]')) showCompareSummary(); });
 $('#compareList').onclick = showCompareSummary;
 $('#compareExit').onclick = () => exitCompare();
+$('#compareFilter').onchange = (e) => setComparisonFilter(e.target.value);
+$('#compareRoot').onchange = (e) => setComparisonFilter(compare.filter, e.target.value);
+function updateCompareBarHeight() {
+  const bar = $('#compareBar');
+  if (!bar.hidden) document.documentElement.style.setProperty('--compare-bar-height', (bar.offsetHeight || 0) + 'px');
+}
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateCompareBarHeight).observe($('#compareBar'));
 
 /* ---------------- зв'язок між двома людьми ---------------- */
 function startPick(id) {
@@ -2247,6 +2368,7 @@ function showRelation(a, b) {
     return;
   }
   relation = { a, b, steps, nodes: [a, ...steps.map((s) => s.to)], term: kinshipTerm(steps, a, b) };
+  revealInComparison(relation.nodes);
   if (focus) { relation.nodes.forEach((id) => focus.visible.add(id)); updateFocusBar(); }
   selectedId = null;
   $('#relationText').innerHTML = `<b>${esc(shortName(B))}</b> — ${esc(relation.term)} для <b>${esc(shortName(A))}</b>`;
@@ -2323,6 +2445,7 @@ function showLineage(id) {
   }
   const P = byId.get(id);
   if (!steps.length) { toast(`У ${shortName(P)} немає предків у дереві`); return; }
+  revealInComparison([...seen]);
   if (focus) { seen.forEach((x) => focus.visible.add(x)); updateFocusBar(); }
   relation = { a: id, b: null, steps, nodes: [...seen], gens, lineage: true };
   pickFrom = null;
@@ -2361,6 +2484,10 @@ function updateFocusBar() {
 }
 
 function startFocus(id) {
+  if (compare) {
+    if (byId.get(id)?._diff === 'removed') return toast('Оберіть людину з версії «Стало» для дерева предків', true);
+    return setComparisonFilter(compare.filter === 'all' ? 'ancestors' : compare.filter, id);
+  }
   focus = { root: id, visible: new Set([id, ...ancestorsOf(id)]) };
   document.documentElement.classList.add('focusing');
   $('#focusBar').hidden = false;

@@ -29,9 +29,26 @@
   </header>
 
   <div id="compareBar" class="compare-bar" hidden>
-    <span id="compareText"></span>
-    <button class="btn" id="compareList">Зміни</button>
-    <button class="btn" id="compareExit">✕ Вийти</button>
+    <div class="compare-heading">
+      <span id="compareText"></span>
+      <button class="btn" id="compareList">Зміни</button>
+      <button class="btn" id="compareExit">✕ Вийти</button>
+    </div>
+    <div class="compare-filters">
+      <label>Показати
+        <select id="compareFilter">
+          <option value="all">Усе дерево</option>
+          <option value="ancestors">Лише предки</option>
+          <option value="added">Предки + додані</option>
+          <option value="changed">Предки + змінені</option>
+          <option value="both">Предки + додані й змінені</option>
+        </select>
+      </label>
+      <label id="compareRootField" hidden>Предки від
+        <select id="compareRoot"></select>
+      </label>
+      <span id="compareCount" role="status" hidden></span>
+    </div>
   </div>
 
   <div id="focusBar" class="focus-bar" hidden>
@@ -260,3 +277,4 @@
   <script src="app.js"></script>
 </body>
 </html>
+

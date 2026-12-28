@@ -266,9 +266,16 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 /* Порівняння */
 .comparing #addPerson { display: none; }
 .compare-bar { position: fixed; z-index: 15; top: calc(var(--top) + 10px); left: 12px;
-  display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; max-width: min(560px, calc(100vw - 24px));
-  background: #fff; border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow); font-size: 15px; }
-.compare-bar .btn { padding: 6px 12px; }
+  display: grid; gap: 8px; padding: 10px 12px; width: max-content; max-width: min(580px, calc(100vw - 24px));
+  background: #fff; border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); font-size: 14px; }
+.compare-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#compareText { flex: 1 1 180px; overflow-wrap: anywhere; }
+.compare-bar .btn { padding: 6px 10px; height: 34px; }
+.compare-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.compare-filters label { flex: 1 1 220px; min-width: 0; gap: 3px; }
+.compare-filters select { min-height: 36px; height: 36px; font-size: 14px; padding: 4px 28px 4px 8px;
+  background-position: calc(100% - 16px) 15px, calc(100% - 11px) 15px; text-overflow: ellipsis; }
+#compareCount { flex-basis: 100%; font-size: 12px; color: var(--muted); }
 .cmp-n { margin-left: 8px; font-weight: 700; }
 .cmp-n.added, .cmp-item.added b { color: #2f8a4f; }
 .cmp-n.removed, .cmp-item.removed b { color: #c0473f; }
@@ -480,3 +487,14 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 .record-editor textarea { line-height:1.5; resize:vertical; }
 .scan-dialog .scan-zoom { cursor:zoom-in; }
 .scan-dialog .scan-zoom.enlarged { width:1800px; cursor:zoom-out; }
+
+
+
+/* Фільтри залишаються доступними, коли відкрито список змін або картку. */
+@media (min-width: 701px) and (max-width: 1150px) {
+  .comparing .panel { top: calc(var(--top) + var(--compare-bar-height, 150px) + 22px); }
+}
+@media (max-width: 700px) {
+  .comparing .panel { max-height: max(100px, calc(100dvh - var(--top) - var(--compare-bar-height, 180px) - 22px)); }
+  .compare-filters label { flex-basis: 100%; }
+}
