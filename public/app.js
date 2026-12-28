@@ -854,7 +854,7 @@ function reviewPanel(p) {
   const actions=readOnly()?'':window.RodovidCloud
     ? state.confirmed?'<button class="btn review-reopen" data-act="reopen-review">Потребує повторної перевірки</button>':'<button class="btn primary review-confirm" data-act="confirm-review">✓ Підтвердити інформацію</button>'
     : '<p class="review-local">Для персональної перевірки відкрий хмарну версію та увійди через Google.</p>';
-  return `<section class="review-panel ${state.confirmed?'verified':'pending'}"><div class="review-heading">${state.confirmed?'✓ Підтверджено':'● Потребує перевірки'}</div>${detail}${actions}</section>`;
+  return `<details class="review-panel person-check ${state.confirmed?'verified':'pending'}"><summary class="review-heading">${state.confirmed?'✓ Підтверджено':'Потребує перевірки'}</summary>${detail}${actions}</details>`;
 }
 async function setPersonReview(p, action, button) {
   if (readOnly() || !window.RodovidCloud || !p) return;
@@ -1215,8 +1215,8 @@ function documentReviewPanel(p,d,i) {
   const who=r ? '<small>'+esc(reviewerName(r))+' · '+esc(reviewDate(r))+'</small>' : '';
   const action=s.confirmed?'reopen':'confirm';
   return '<div class="review-panel '+(s.confirmed?'verified':'pending')+'"><div class="review-heading">'+(s.confirmed?'✓ Документ перевірено людиною':'● Документ потребує перевірки')+'</div>'+who+
-    (!readOnly() && window.RodovidCloud ? '<button class="btn '+(s.confirmed?'':'primary')+'" data-act="document-review" data-doc-index="'+i+'" data-review-action="'+action+'" '+(!ready&&!s.confirmed?'disabled':'')+'>'+(s.confirmed?'Потребує повторної перевірки':'✓ Перевірити цей документ')+'</button>':'')+
-    (!ready?'<small>Потрібні точний фрагмент, переклад і локатор.</small>':'')+'</div>';
+    (!readOnly() && window.RodovidCloud ? '<button class="btn '+(s.confirmed?'':'primary')+'" data-act="document-review" data-doc-index="'+i+'" data-review-action="'+action+'" '+(!ready&&!s.confirmed?'disabled':'')+'>'+(s.confirmed?'Потребує повторної перевірки':'Підтвердити документ')+'</button>':'')+
+    (!ready?'<small>Для перевірки потрібні фрагмент, переклад і місце запису.</small>':'')+'</div>';
 }
 async function setDocumentReview(p,button) {
   const d=listField(p.documents)[Number(button.dataset.docIndex)], action=button.dataset.reviewAction;
@@ -1226,32 +1226,59 @@ async function setDocumentReview(p,button) {
   try {await api('POST','/api/people/'+encodeURIComponent(p.id)+'/verification',{action,version:reviewVersion,documentFingerprint:Review.documentFingerprint(d)}); await load(); toast('Статус документа оновлено');}
   catch(e){toast(e.message,true);if(e.status===409)await load();}finally{button.disabled=false;}
 }
-function sourceCard(d, i, candidate = false, p = null) {
+function sourceCard(d, i, candidate = false, p = null, expanded = false) {
   const url = webURL(d.url), image = imageURL(d.image) || (isScan(url) ? url : '');
   const source = url || (image && webURL(image));
   const crop=Review.crop(d.crop), fragment=imageURL(d.fragment);
   const scan=fragment||image;
   const cropStyle=!fragment&&crop?'style="display:block;position:relative;overflow:hidden;aspect-ratio:'+crop.w+'/'+crop.h+';"':'';
   const imgStyle=!fragment&&crop?'style="position:absolute;width:'+(100*crop.W/crop.w)+'%;max-width:none;max-height:none;height:auto;left:'+(-100*crop.x/crop.w)+'%;top:'+(-100*crop.y/crop.h)+'%;"':'';
-  return `<article class="evidence-card">
-    <div class="record-heading"><h4>${esc(d.title || 'Документ ' + (i + 1))}</h4></div>
-    ${d.reference ? `<p class="record-reference">${esc(d.reference)}</p>` : ''}
-    ${scan ? `<a class="scan-frame" href="${esc(source || scan)}" data-scan-view><div ${cropStyle}><img ${imgStyle} src="${esc(scan)}" loading="lazy" referrerpolicy="no-referrer" alt="Скан документа: ${esc(d.title || '')}"></div><span>${crop||fragment?'Фрагмент запису · відкрити повний скан':'Повний скан · рядок ще не вирізано'}</span></a>` : ''}
-    ${d.locator ? `<div class="record-label">Де шукати в документі</div><p class="record-text">${esc(d.locator)}</p>` : ''}
-    ${d.transcription ? `<div class="record-label">Текст оригіналу</div><p class="record-text">${esc(d.transcription)}</p>` : ''}
-    ${d.translation ? `<div class="record-label">Переклад запису українською</div><p class="record-text">${esc(d.translation)}</p>` : '<p class="record-empty">Повний переклад ще не підготовлено.</p>'}
-    ${d.evidence ? `<div class="record-label">${candidate ? esc(d.contextLabel || 'Контекст із біографії') : 'Що документ підтверджує для цієї людини'}</div><p class="record-text">${esc(d.evidence)}</p>` : ''}
-    ${source ? `<a class="record-link" href="${esc(source)}" target="_blank" rel="noopener noreferrer">Оригінал / джерело ↗</a>` : ''}
-    ${p && !candidate ? documentReviewPanel(p,d,i) : '<small>Потребує розмітки й перевірки</small>'}
-  </article>`;
+  const ready=Review.documentReady(d), confirmed=p && Review.documentState(p,d).confirmed;
+  const label=confirmed?'Перевірено':ready?'До перевірки':'Без розмітки';
+  const ref=String(d.reference || '').replace(/https?:\/\/\S+/g,'').trim();
+  const title=/^Архівний скан/.test(d.title) && ref ? ref.slice(0,105)+(ref.length>105?'…':'') : d.title || 'Документ '+(i+1);
+  const note=String(d.evidence||'').replace(/^Посилання з попередньої біографії цієї людини; конкретний запис ще не звірено\.\s*/,'').replace(/https?:\/\/\S+/g,'').trim();
+  return `<details class="evidence-card doc-item" data-record-index="${candidate?'':i}" ${expanded?'open':''}>
+    <summary><strong>${esc(title.replace(/^Для зіставлення · /,''))}</strong><small class="${confirmed?'done':''}">${label}</small></summary>
+    ${note && note!==ref ? `<p class="connection">${esc(note)}</p>` : ''}
+    ${ref && title!==ref ? `<p class="record-reference">${esc(ref)}</p>` : ''}
+    ${d.locator ? `<p class="record-reference">${esc(d.locator)}</p>` : ''}
+    ${scan ? `<a class="scan-frame" href="${esc(source || scan)}" data-scan-view><div ${cropStyle}><img ${imgStyle} src="${esc(scan)}" loading="lazy" referrerpolicy="no-referrer" alt="Скан документа: ${esc(d.title || '')}"></div><span>${crop||fragment?'Збільшити фрагмент':'Переглянути скан'}</span></a>` : ''}
+    ${d.translation ? `<div class="record-label">Українською</div><p class="record-text">${esc(d.translation)}</p>` : '<p class="record-empty">Рядок і переклад ще не звірено.</p>'}
+    ${d.transcription ? `<details class="verbatim"><summary>Текст оригіналу</summary><p class="record-text" dir="auto">${esc(d.transcription)}</p></details>` : ''}
+    ${source ? `<a class="record-link" href="${esc(source)}" target="_blank" rel="noopener noreferrer">Відкрити оригінал ↗</a>` : ''}
+    ${p && !candidate ? documentReviewPanel(p,d,i) : ''}
+  </details>`;
 }
 function documentSection(p) {
-  const docs = listField(p.documents), candidates = legacySources(p), matches=mapDocumentSuggestions(p);
-  return `${!readOnly() ? '<button class="btn record-add" data-act="documents">＋ Додати або змінити документи</button>' : ''}
-    ${docs.map((d,i) => sourceCard(d,i,false,p)).join('')}
-    ${candidates.length ? '<h4 class="record-divider">Посилання зі старого опису — ще не розмічені</h4>' + candidates.map((d,i) => sourceCard(d,i,true)).join('') : ''}
-    ${matches.length ? '<h4 class="record-divider">Можливі документи з дослідження карти</h4>' + matches.map((d,i)=>sourceCard(d,i,true)).join('') : ''}
-    ${!docs.length && !candidates.length && !matches.length ? '<p class="record-empty">Документів ще немає. Додай скан, архівний шифр, рядок або колонку та поясни, які факти він доводить.</p>' : ''}`;
+  const docs=listField(p.documents), candidates=[...legacySources(p),...mapDocumentSuggestions(p)];
+  const rows=docs.map((d,i)=>({d,i})), ready=rows.filter(({d})=>Review.documentReady(d));
+  const pending=rows.filter(({d})=>!Review.documentReady(d));
+  const confirmed=ready.filter(({d})=>Review.documentState(p,d).confirmed).length;
+  const group=(label,entries,candidate=false)=>entries.length?`<details class="source-group"><summary>${label} · ${entries.length}</summary>${entries.map(({d,i})=>sourceCard(d,i,candidate,p)).join('')}</details>`:'';
+  const context=ready.filter(({d})=>/^Для зіставлення · /.test(d.title));
+  const primary=ready.filter(r=>!context.includes(r));
+  return `${docs.length?`<p class="doc-count">З перекладом ${ready.length} із ${docs.length} · Перевірено ${confirmed}</p>`:''}
+    ${primary.map(({d,i},n)=>sourceCard(d,i,false,p,n===0)).join('')}
+    ${group('Для зіставлення',context)}
+    ${group('Очікують розмітки',pending)}
+    ${group('Інші посилання',candidates.map((d,i)=>({d,i})),true)}
+    ${!docs.length && !candidates.length ? '<p class="record-empty">У картці ще немає документів.</p>' : ''}
+    ${!readOnly()?'<button class="btn record-add" data-act="documents">Додати або змінити документи</button>':''}`;
+}
+function personStory(p) {
+  const story=String(p.biography||'').trim();
+  if(!story)return '';
+  if(story.length<500 && !/https?:|ЦДІАЛ|зобр\./i.test(story))return `<div class="bio">${esc(story)}</div>`;
+  const lines=story.split(/\n+/).map(x=>x.trim()).filter(Boolean);
+  return `<details class="research"><summary>Біографія та нотатки дослідження</summary>${lines.map(line=>{
+    const html=line.split(/(https?:\/\/[^\s<>"\]]+)/gi).map((s,i)=>{
+      if(!(i%2))return esc(s);
+      const url=webURL(s.replace(/[.,;:)]+$/,''));
+      return url?`<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">Джерело ↗</a>`:esc(s);
+    }).join('');
+    return '<p>'+html+'</p>';
+  }).join('')}</details>`;
 }
 function placeCard(p, candidate = false) {
   const co = coordinates(p), historic = houseCatalog.some(h => h.id === String(p.houseId));
@@ -1362,20 +1389,20 @@ function renderPanel() {
   const section = (title, ids) => (ids.length ? `<h4>${title}</h4>${relChips(ids)}` : '');
   const spouseWord = p.gender === 'M' ? 'Дружина' : p.gender === 'F' ? 'Чоловік' : 'Подружжя';
 
+  const openRecords=personTab==='documents' ? [...panel.querySelectorAll('.doc-item[open]')].map(d=>d.dataset.recordIndex).filter(Boolean) : [];
   $('#panelBody').innerHTML = `
     <div class="p-head">
       ${avatar(p, 'xl')}
-      <h2>${esc(fullName(p))}</h2>
-      <div class="sub">${p.maidenName ? `дів. ${esc(p.maidenName)} · ` : ''}${esc(years(p))}</div>
+      <div><h2>${esc(fullName(p))}</h2>
+      <div class="sub">${p.maidenName ? `дів. ${esc(p.maidenName)} · ` : ''}${esc(years(p))}</div></div>
     </div>
-    ${reviewPanel(p)}
+    <div class="person-tools">${reviewPanel(p)}<details class="person-options"><summary>Дії</summary>
     <div class="view-actions">
       ${!focus && !compare ? `<button class="btn wide" data-act="pin">${lineRoot === p.id ? 'Прибрати акцент' : 'Пряма лінія від цієї людини'}</button>` : ''}
       <button class="btn" data-act="focus">🌳 Дерево предків</button>
       <button class="btn" data-act="lineage">⬆ Виділити предків</button>
       <button class="btn" data-act="relate">🔗 Зв'язок з…</button>
     </div>
-    ${compareDetails(p)}
     ${readOnly() ? '' : `<div class="p-actions">
       <button class="btn primary wide" data-act="edit">Редагувати</button>
       ${p.fatherId && byId.has(p.fatherId) ? '' : '<button class="btn" data-act="father">＋ Батько</button>'}
@@ -1383,42 +1410,63 @@ function renderPanel() {
       <button class="btn" data-act="spouse">＋ ${spouseWord}</button>
       <button class="btn" data-act="child">＋ Дитина</button>
     </div>`}
+    ${readOnly() ? '' : '<div class="p-delete"><button class="link danger" data-act="delete">Видалити людину</button></div>'}
+    </details></div>
     <div class="person-tabs" role="tablist" aria-label="Інформація про людину">
       <button role="tab" data-person-tab="description">Опис</button>
       <button role="tab" data-person-tab="documents">Документи <small>${listField(p.documents).length + legacySources(p).length + mapDocumentSuggestions(p).length}</small></button>
       <button role="tab" data-person-tab="places">Місця <small>${listField(p.places).length + candidateHouses(p).length}</small></button>
     </div>
     <section class="person-section" role="tabpanel" aria-label="Опис" data-person-section="description">
-    ${p.summary ? `<div class="person-summary">${esc(p.summary)}</div>` : ''}
+    ${compareDetails(p)}
+    ${p.summary ? `<div class="person-summary">${p.summary.split(/\n+/).filter(Boolean).map(t=>`<p class="${t.startsWith('Розбіжність')?'discrepancy':''}">${esc(t)}</p>`).join('')}</div>` : ''}
     <dl class="facts">
       ${fact('Народження', p.birthDate, p.birthPlace)}
       ${fact('Смерть', p.deathDate, p.deathPlace)}
       ${fact('Рід занять', p.occupation)}
       ${fact('Контакти', p.contacts)}
     </dl>
-    ${p.biography ? `<div class="bio">${esc(p.biography)}</div>` : ''}
+
     <div class="rel">
       ${section('Батьки', parents)}
       ${section('Подружжя', spouses)}
       ${section('Діти', children)}
       ${section('Брати й сестри', sibs)}
     </div>
+    ${personStory(p)}
     </section>
     <section class="person-section" role="tabpanel" aria-label="Документи" data-person-section="documents" hidden>${personTab === 'documents' ? documentSection(p) : ''}</section>
     <section class="person-section" role="tabpanel" aria-label="Місця" data-person-section="places" hidden>${personTab === 'places' ? placeSection(p) : ''}</section>
-    ${readOnly() ? '' : '<div class="p-delete"><button class="link danger" data-act="delete">Видалити людину</button></div>'}`;
+    `;
+  if(openRecords.length) for(const record of panel.querySelectorAll('.doc-item')){
+    record.open=openRecords.includes(record.dataset.recordIndex);
+    if(record.open && record.closest('.source-group'))record.closest('.source-group').open=true;
+  }
   panel.hidden = false;
   showPersonTab(personTab);
 }
 
 $('#panelBody').addEventListener('click', async (e) => {
   const scan=e.target.closest('[data-scan-view]');
-  if(scan){e.preventDefault(); const dlg=$('#scanDialog'); dlg.querySelector('img').src=scan.querySelector('img').src; dlg.showModal(); return;}
+  if(scan){
+    e.preventDefault();
+    const dlg=$('#scanDialog'), frame=scan.firstElementChild.cloneNode(true);
+    dlg.querySelector('.scan-zoom, img')?.remove();
+    frame.className='scan-zoom';
+    const img=frame.querySelector('img');
+    img.loading='eager';
+    dlg.append(frame);
+    frame.addEventListener('click',()=>frame.classList.toggle('enlarged'));
+    dlg.showModal();
+    dlg.scrollTop=dlg.scrollLeft=0;
+    return;
+  }
   const tab = e.target.closest('[data-person-tab]');
   if (tab) {
     const p=byId.get(selectedId), key=tab.dataset.personTab;
     const section=$('#panelBody').querySelector('[data-person-section="'+key+'"]');
     if (!section.innerHTML && p) section.innerHTML=key==='documents'?documentSection(p):placeSection(p);
+    $('#panel').scrollTop=0;
     return showPersonTab(key);
   }
   const go = e.target.closest('[data-goto]');
@@ -1538,7 +1586,8 @@ const recordFields = {
 };
 function addRecord(type, record = {}) {
   const region = $('#edit-'+type+'-list');
-  const el = document.createElement('fieldset');
+  const el = document.createElement('details');
+  el.open=!record.title;
   el.className='record-editor';
   el.innerHTML='<div class="record-editor-head"><b>'+ (type==='documents'?'Документ':'Місце')+'</b><button type="button" class="link danger" data-remove-record>Вилучити</button></div>' +
     recordFields[type].map(([key,label]) => {
@@ -1552,6 +1601,12 @@ function addRecord(type, record = {}) {
       return `<label>${label}${input}</label>`;
     }).join('');
   if (type==='documents' && String(record.image || '').startsWith('data:')) el.dataset.scan=record.image;
+  const heading=document.createElement('summary');
+  const title=el.querySelector('[data-field="title"]');
+  const updateHeading=()=>{heading.textContent=title.value.trim()||(type==='documents'?'Новий документ':'Нове місце');};
+  title.addEventListener('input',updateHeading);
+  updateHeading();
+  el.prepend(heading);
   region.append(el);
   if(type==='places') updateHouseFields(el);
 }

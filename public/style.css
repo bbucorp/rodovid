@@ -422,3 +422,61 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 .review-email, .review-time { opacity: .85; margin-top: 2px; }
 .review-local { margin: 5px 0 0; }
 .review-panel button { margin-top: 10px; width: 100%; min-height: 44px; white-space: normal; }
+
+/* Картка людини та архівні записи */
+#panelBody { overflow-wrap: anywhere; line-height: 1.5; }
+.panel .close { z-index: 1; }
+.p-head { display:flex; gap:14px; padding-right:31px; align-items:center; text-align:left; }
+.p-head .avatar.xl { flex:none; width:60px; height:60px; margin:0; font-size:22px; }
+.p-head h2 { margin:0 0 4px; font-size:21px; line-height:1.24; }
+.person-tools { display:flex; align-items:start; gap:8px; margin:14px 0; flex-wrap:wrap; }
+.person-tools details[open] { flex-basis:100%; }
+.person-tools .person-check { margin:0; padding:0 12px; flex-grow:1; }
+.person-check[open] { padding-bottom:12px; }
+.person-tools summary, .research summary, .verbatim summary, .source-group>summary { cursor:pointer; padding:10px 0; font-size:14px; font-weight:600; margin:0; }
+.person-options { background:#f2f5f3; border:1px solid #e0e7e1; border-radius:12px; padding:0 14px; color:#285647; }
+.person-options .btn { white-space:normal; height:auto; min-height:42px; }
+.person-tabs { margin:12px 0 16px; box-shadow:0 -10px 0 white; }
+.person-summary { font-weight:400; line-height:1.56; }
+.person-summary p { margin:0 0 10px; }
+.discrepancy { background:#fff8e9; border-left:3px solid #ba8035; padding:10px 12px; border-radius:0 8px 8px 0; font-size:15px; color:#674914; }
+.facts:not(:empty) { border-block:1px solid var(--border); padding:14px 0; grid-template-columns:minmax(0,30%) 1fr; }
+.rel-chip { max-width:100%; white-space:normal; text-align:left; }
+.research, .source-group, .verbatim { border-top:1px solid var(--border); margin-top:12px; }
+.research { margin-top:22px; }
+.research summary, .source-group>summary, .verbatim summary, .research a { color:#225d4b; }
+.research p { font-size:15px; line-height:1.6; margin:0 0 14px; }
+.doc-count { font-size:14px; color:#485d54; margin:0 0 12px; }
+.doc-item { padding:0 14px; overflow:visible; scroll-margin-top:68px; }
+.doc-item[open] { padding-bottom:14px; }
+.doc-item>summary { cursor:pointer; padding:14px 0; color:#193f34; line-height:1.35; }
+.doc-item>summary small { display:block; color:#725015; font-size:13px; margin-top:5px; padding-left:17px; }
+.doc-item>summary .done { color:#166144; }
+.connection { margin:0 0 10px; background:#f0f6f2; border-radius:9px; padding:10px 12px; font-size:15px; }
+.doc-item .record-text { font-size:16px; line-height:1.58; }
+.doc-item .record-label { font-size:14px; }
+.doc-item .record-reference { font-size:14px; color:#53645e; }
+.doc-item .review-panel { margin-bottom:0; }
+.doc-item .review-panel button { height:auto; padding:8px; }
+.doc-item .verbatim .record-text { font-size:15px; font-family:Georgia,serif; }
+.scan-dialog { width:fit-content; max-width:96vw; max-height:92vh; overflow:auto; }
+.scan-dialog form { position:sticky; left:0; top:0; z-index:1; width:fit-content; margin-bottom:10px; }
+.scan-dialog .scan-zoom { width:clamp(900px,88vw,1600px); }
+.scan-dialog .scan-zoom img { margin:0; width:100%; max-width:none; max-height:none; height:auto; }
+@media(min-width:701px) { .panel { width:min(540px,calc(100vw - 24px)); } }
+@media(max-width:700px) {
+  .panel { max-height:87dvh; padding:18px 16px; }
+  .person-tabs { top:-18px; }
+  .p-head h2 { font-size:19px; }
+  .p-head .avatar.xl { width:46px; height:46px; font-size:17px; }
+  .p-head { gap:10px; }
+  .person-tabs button { flex:1 1 auto; }
+  .doc-item { padding-inline:11px; }
+}
+.person-options .p-delete { margin:12px 0; }
+.record-editor>summary { cursor:pointer; font-weight:600; overflow-wrap:anywhere; color:#225d4b; }
+.record-editor:not([open]) { display:block; }
+.record-editor[open] summary { padding-bottom:8px; }
+.record-editor textarea { line-height:1.5; resize:vertical; }
+.scan-dialog .scan-zoom { cursor:zoom-in; }
+.scan-dialog .scan-zoom.enlarged { width:1800px; cursor:zoom-out; }
