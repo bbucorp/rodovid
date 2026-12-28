@@ -120,6 +120,18 @@
         <label>Короткий опис<input name="summary" placeholder="одним реченням"></label>
         <label>Історія, спогади, додаткова інформація<textarea name="biography" rows="5"></textarea></label>
 
+        <section id="edit-documents" class="records-edit">
+          <h3>Документальні докази</h3>
+          <div id="edit-documents-list"></div>
+          <button type="button" class="btn" id="edit-documents-add">＋ Документ</button>
+          <button type="button" class="btn" id="import-old-sources" hidden>Додати знайдені посилання</button>
+        </section>
+        <section id="edit-places" class="records-edit">
+          <h3>Місця життя</h3>
+          <div id="edit-places-list"></div>
+          <button type="button" class="btn" id="edit-places-add">＋ Місце</button>
+          <button type="button" class="btn" id="import-map-places" hidden>Додати можливі місця з карти</button>
+        </section>
         <h3>Родинні зв'язки</h3>
         <div class="grid2">
           <label>Батько<select name="fatherId"></select></label>
@@ -240,6 +252,7 @@
     </div>
   </div>
 
+  <dialog id="scanDialog" class="scan-dialog"><form method="dialog"><button class="btn">Закрити ×</button></form><img alt="Скан документа"></dialog>
   <div id="toast" class="toast" hidden></div>
   <script src="config.js"></script>
   <script src="cloud.js"></script>

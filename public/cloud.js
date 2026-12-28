@@ -183,14 +183,14 @@
     id: 'ID', lastName: 'Прізвище', firstName: "Ім'я", patronymic: 'По батькові', maidenName: 'Дівоче прізвище', gender: 'Стать',
     birthDate: 'Дата народження', birthPlace: 'Місце народження', deathDate: 'Дата смерті', deathPlace: 'Місце смерті',
     occupation: 'Рід занять', contacts: 'Контакти', summary: 'Короткий опис', biography: 'Біографія', fatherId: 'ID батька',
-    motherId: 'ID матері', spouseIds: 'ID подружжя', createdAt: 'Створено', updatedAt: 'Оновлено', photo: 'Фото',
+    motherId: 'ID матері', spouseIds: 'ID подружжя', createdAt: 'Створено', updatedAt: 'Оновлено', photo: 'Фото', documents: 'Документи JSON', places: 'Місця JSON',
   };
   const COLUMNS = Object.keys(HEADER_LABELS);
   const TEXT_FIELDS = COLUMNS.filter((c) => !['id', 'spouseIds', 'createdAt', 'updatedAt'].includes(c));
   const splitIds = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : String(v || '').split(',').map((s) => s.trim()).filter(Boolean));
   function normalize(p) {
     const o = {};
-    for (const c of COLUMNS) o[c] = c === 'spouseIds' ? splitIds(p[c]) : (p[c] == null ? '' : String(p[c]).trim());
+    for (const c of COLUMNS) o[c] = c === 'spouseIds' ? splitIds(p[c]) : (['documents', 'places'].includes(c) && Array.isArray(p[c]) ? JSON.stringify(p[c]) : (p[c] == null ? '' : String(p[c]).trim()));
     if (!['M', 'F'].includes(o.gender)) {
       const g = o.gender.toLowerCase();
       o.gender = g.startsWith('ч') || g === 'm' ? 'M' : g.startsWith('ж') || g === 'f' ? 'F' : '';
