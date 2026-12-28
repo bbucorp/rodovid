@@ -1210,22 +1210,45 @@ function candidateHouses(p) {
   const matches=new Set(mapMatches(p).map(m=>m[3]));
   return houseCatalog.filter(h => !assigned.has(h.id) && (matches.has(h.id) || h.docs.some(d => urls.has(d.url))));
 }
-function sourceCard(d, i, candidate = false) {
+function documentReviewPanel(p,d,i) {
+  const s=Review.documentState(p,d), r=s.record, ready=Review.documentReady(d);
+  const who=r ? '<small>'+esc(reviewerName(r))+' · '+esc(reviewDate(r))+'</small>' : '';
+  const action=s.confirmed?'reopen':'confirm';
+  return '<div class="review-panel '+(s.confirmed?'verified':'pending')+'"><div class="review-heading">'+(s.confirmed?'✓ Документ перевірено людиною':'● Документ потребує перевірки')+'</div>'+who+
+    (!readOnly() && window.RodovidCloud ? '<button class="btn '+(s.confirmed?'':'primary')+'" data-act="document-review" data-doc-index="'+i+'" data-review-action="'+action+'" '+(!ready&&!s.confirmed?'disabled':'')+'>'+(s.confirmed?'Потребує повторної перевірки':'✓ Перевірити цей документ')+'</button>':'')+
+    (!ready?'<small>Потрібні точний фрагмент, переклад і локатор.</small>':'')+'</div>';
+}
+async function setDocumentReview(p,button) {
+  const d=listField(p.documents)[Number(button.dataset.docIndex)], action=button.dataset.reviewAction;
+  if(!d||!window.RodovidCloud||readOnly())return;
+  if(!confirm(action==='confirm'?'Підтвердити, що ви звірили саме цей фрагмент, його переклад і зв’язок із людиною?':'Повернути документ на повторну перевірку?'))return;
+  button.disabled=true;
+  try {await api('POST','/api/people/'+encodeURIComponent(p.id)+'/verification',{action,version:reviewVersion,documentFingerprint:Review.documentFingerprint(d)}); await load(); toast('Статус документа оновлено');}
+  catch(e){toast(e.message,true);if(e.status===409)await load();}finally{button.disabled=false;}
+}
+function sourceCard(d, i, candidate = false, p = null) {
   const url = webURL(d.url), image = imageURL(d.image) || (isScan(url) ? url : '');
   const source = url || (image && webURL(image));
+  const crop=Review.crop(d.crop), fragment=imageURL(d.fragment);
+  const scan=fragment||image;
+  const cropStyle=!fragment&&crop?'style="display:block;position:relative;overflow:hidden;aspect-ratio:'+crop.w+'/'+crop.h+';"':'';
+  const imgStyle=!fragment&&crop?'style="position:absolute;width:'+(100*crop.W/crop.w)+'%;max-width:none;max-height:none;height:auto;left:'+(-100*crop.x/crop.w)+'%;top:'+(-100*crop.y/crop.h)+'%;"':'';
   return `<article class="evidence-card">
-    <div class="record-heading"><h4>${esc(d.title || 'Документ ' + (i + 1))}</h4><span class="record-status ${d.status === 'confirmed' && !candidate ? 'verified' : ''}">${d.status === 'confirmed' && !candidate ? 'Підтверджено' : 'Потребує перевірки'}</span></div>
+    <div class="record-heading"><h4>${esc(d.title || 'Документ ' + (i + 1))}</h4></div>
     ${d.reference ? `<p class="record-reference">${esc(d.reference)}</p>` : ''}
-    ${image ? `<a class="scan-frame" href="${esc(source || image)}" data-scan-view><img src="${esc(image)}" loading="lazy" referrerpolicy="no-referrer" alt="Скан документа: ${esc(d.title || '')}"><span>Збільшити скан</span></a>` : ''}
+    ${scan ? `<a class="scan-frame" href="${esc(source || scan)}" data-scan-view><div ${cropStyle}><img ${imgStyle} src="${esc(scan)}" loading="lazy" referrerpolicy="no-referrer" alt="Скан документа: ${esc(d.title || '')}"></div><span>${crop||fragment?'Фрагмент запису · відкрити повний скан':'Повний скан · рядок ще не вирізано'}</span></a>` : ''}
     ${d.locator ? `<div class="record-label">Де шукати в документі</div><p class="record-text">${esc(d.locator)}</p>` : ''}
+    ${d.transcription ? `<div class="record-label">Текст оригіналу</div><p class="record-text">${esc(d.transcription)}</p>` : ''}
+    ${d.translation ? `<div class="record-label">Переклад запису українською</div><p class="record-text">${esc(d.translation)}</p>` : '<p class="record-empty">Повний переклад ще не підготовлено.</p>'}
     ${d.evidence ? `<div class="record-label">${candidate ? esc(d.contextLabel || 'Контекст із біографії') : 'Що документ підтверджує для цієї людини'}</div><p class="record-text">${esc(d.evidence)}</p>` : ''}
     ${source ? `<a class="record-link" href="${esc(source)}" target="_blank" rel="noopener noreferrer">Оригінал / джерело ↗</a>` : ''}
+    ${p && !candidate ? documentReviewPanel(p,d,i) : '<small>Потребує розмітки й перевірки</small>'}
   </article>`;
 }
 function documentSection(p) {
   const docs = listField(p.documents), candidates = legacySources(p), matches=mapDocumentSuggestions(p);
   return `${!readOnly() ? '<button class="btn record-add" data-act="documents">＋ Додати або змінити документи</button>' : ''}
-    ${docs.map((d,i) => sourceCard(d,i)).join('')}
+    ${docs.map((d,i) => sourceCard(d,i,false,p)).join('')}
     ${candidates.length ? '<h4 class="record-divider">Посилання зі старого опису — ще не розмічені</h4>' + candidates.map((d,i) => sourceCard(d,i,true)).join('') : ''}
     ${matches.length ? '<h4 class="record-divider">Можливі документи з дослідження карти</h4>' + matches.map((d,i)=>sourceCard(d,i,true)).join('') : ''}
     ${!docs.length && !candidates.length && !matches.length ? '<p class="record-empty">Документів ще немає. Додай скан, архівний шифр, рядок або колонку та поясни, які факти він доводить.</p>' : ''}`;
@@ -1404,6 +1427,7 @@ $('#panelBody').addEventListener('click', async (e) => {
   if (!act) return;
   const p = byId.get(selectedId);
   const a = act.dataset.act;
+  if (a === 'document-review') return setDocumentReview(p,act);
   if (a === 'confirm-review' || a === 'reopen-review') return setPersonReview(p,a==='confirm-review'?'confirm':'reopen',act);
   if (a === 'relate') return startPick(p.id);
   if (a === 'pin') return pinLine(lineRoot === p.id ? null : p.id);
@@ -1509,7 +1533,7 @@ $('#spouseAdd').addEventListener('change', (e) => {
 });
 
 const recordFields = {
-  documents: [['title','Назва / тип документа'],['reference','Архів, фонд, опис, справа, аркуш / акт'],['url','Посилання на оригінал'],['image','Пряме посилання на скан / зображення'],['locator','Де саме згадка: сторінка, рядок, колонка'],['evidence','Що саме запис доводить для цієї людини'],['status','Статус перевірки']],
+  documents: [['title','Назва / тип документа'],['reference','Архів, фонд, опис, справа, аркуш / акт'],['url','Посилання на оригінал'],['image','Пряме посилання на скан / зображення'],['locator','Де саме згадка: сторінка, рядок, колонка'],['crop','Координати фрагмента: x,y,ширина,висота,ширина оригіналу,висота оригіналу (пікселі)'],['fragment','Посилання на готовий вирізаний фрагмент (необов’язково)'],['transcription','Повний текст оригіналу'],['translation','Повний переклад українською'],['evidence','Що саме запис доводить для цієї людини'],['status','Статус перевірки']],
   places: [['houseId','Будинок із карти Городка 1879'],['title','Місце / адреса'],['period','Період або дата згадки'],['lat','Широта'],['lng','Довгота'],['radius','Радіус похибки, м'],['evidence','Звідки відомо, що ця людина тут була'],['status','Статус зв’язку']]
 };
 function addRecord(type, record = {}) {
@@ -1522,7 +1546,7 @@ function addRecord(type, record = {}) {
       let input;
       if (key==='status') input='<select data-field="status"><option value="review">Потребує перевірки</option><option value="confirmed" '+(record.status==='confirmed'?'selected':'')+'>Підтверджено джерелом</option></select>';
       else if (key==='houseId') input='<select data-field="houseId"><option value="">Інше місце / власні координати</option>'+houseCatalog.map(h=>`<option value="${h.id}" ${String(record.houseId)===h.id?'selected':''}>${esc(h.title)} · ≈ ${h.radius} м</option>`).join('')+'</select>';
-      else if (['locator','evidence'].includes(key)) input=`<textarea data-field="${key}" rows="3">${val}</textarea>`;
+      else if (['locator','evidence','transcription','translation'].includes(key)) input=`<textarea data-field="${key}" rows="3">${val}</textarea>`;
       else if (key==='image') input=`<input data-field="image" type="text" value="${val.startsWith('data:')?'':val}" placeholder="https://…"><input type="file" data-scan-upload accept="image/jpeg,image/png,image/webp"><button type="button" class="link" data-remove-scan>Прибрати мініскан</button><small data-scan-label>${val.startsWith('data:')?'Збережений мініскан.':'Або завантажений мініскан (стискається для Google Sheets). Для якості додай посилання на оригінал.'}</small>`;
       else input=`<input data-field="${key}" value="${val}" ${['lat','lng','radius'].includes(key)?'inputmode="decimal"':''}>`;
       return `<label>${label}${input}</label>`;
@@ -1555,6 +1579,8 @@ function validateRecords(type, records) {
     if(type==='documents') {
       if(!r.title) throw Error('Вкажи назву кожного документа.');
       if(r.url && !webURL(r.url)) throw Error('Посилання на оригінал має починатися з https:// або http://.');
+      if(r.crop && !Review.crop(r.crop)) throw Error('Некоректні координати фрагмента.');
+      if(r.fragment && !imageURL(r.fragment)) throw Error('Некоректне посилання на фрагмент.');
       if(r.image && !imageURL(r.image)) throw Error('Вкажи коректне посилання на зображення.');
       if(r.status==='confirmed' && ((!r.url && !r.image) || !r.locator || !r.evidence))
         throw Error('Для підтвердженого документа потрібні скан / посилання, місце згадки та пояснення.');

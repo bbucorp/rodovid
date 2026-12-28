@@ -37,6 +37,33 @@
     for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,0x01000193);b=Math.imul(b^c,0x85ebca6b);}
     return 'v1-'+(a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0');
   }
+  function envelope(p) {
+    try { const r=typeof p.verification==='string'?JSON.parse(p.verification):p.verification; return r && typeof r==='object' && !Array.isArray(r)?r:{}; } catch { return {}; }
+  }
+  function crop(value) {
+    const v=String(value||'').split(',').map(Number);
+    if(v.length!==6 || !v.every(Number.isFinite)) return null;
+    const [x,y,w,h,W,H]=v;
+    return x>=0&&y>=0&&w>0&&h>0&&W>0&&H>0&&x+w<=W&&y+h<=H?{x,y,w,h,W,H}:null;
+  }
+  function documentFingerprint(d) {
+    const s=JSON.stringify(canonical(Object.fromEntries(Object.entries(d).filter(([,v])=>v!=='' && v!=null)))); let a=0x811c9dc5,b=0x12345678;
+    for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,0x01000193);b=Math.imul(b^c,0x85ebca6b);}
+    return 'd1-'+(a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0');
+  }
+  function documents(p) { try { const a=Array.isArray(p.documents)?p.documents:JSON.parse(p.documents||'[]'); return Array.isArray(a)?a:[]; } catch { return []; } }
+  function documentState(p,d) {
+    const k=documentFingerprint(d), record=envelope(p).documentReviews?.[k];
+    return {confirmed:record?.status==='confirmed'&&record.fingerprint===k,record};
+  }
+  function documentReady(d) { return !!(d.url && d.locator && d.translation && (crop(d.crop)||String(d.fragment||'').trim())); }
+  function documentRecord(p,d,identity,action,now=new Date()) {
+    if(action==='confirm'&&!documentReady(d)) throw Error('Спочатку додайте фрагмент, переклад і точне місце запису.');
+    const k=documentFingerprint(d), {documentReviews,...identityRecord}=record({},null,identity,action,now), rec={...identityRecord,fingerprint:k};
+    const e=envelope(p), keep=new Set(documents(p).map(documentFingerprint));
+    const old=Object.fromEntries(Object.entries(e.documentReviews||{}).filter(([key])=>keep.has(key)));
+    return {...e,documentReviews:{...old,[k]:rec}};
+  }
   function parse(p) {
     try {
       const r=typeof p.verification==='string'?JSON.parse(p.verification):p.verification;
@@ -62,18 +89,23 @@
   function record(p,index,identity,action,now=new Date()) {
     if(!identity || identity.email_verified!==true || !text(identity.email)) throw new Error('Google не підтвердив електронну адресу.');
     if(!['confirm','reopen'].includes(action)) throw new Error('Невідома дія перевірки.');
-    return {status:action==='confirm'?'confirmed':'review', name:text(identity.name)||text(identity.email), email:text(identity.email), sub:text(identity.sub), at:now.toISOString(),fingerprint:fingerprint(p,index)};
+    return {...envelope(p),status:action==='confirm'?'confirmed':'review', name:text(identity.name)||text(identity.email), email:text(identity.email), sub:text(identity.sub), at:now.toISOString(),fingerprint:fingerprint(p,index)};
   }
   function sharedPerson(p) {
     const {contacts,...out}=p;
     const r=parse(p);
     if(r) {
-      const {email,sub,...publicRecord}=r;
+      const {email,sub,documentReviews,...publicRecord}=r;
       const name=text(r.name);
       publicRecord.name=(!name || name===email || name.includes('@'))?'Користувач Google':name;
       out.verification=JSON.stringify(publicRecord);
     } else delete out.verification;
+    const reviews=envelope(p).documentReviews;
+    if(reviews && typeof reviews==='object') {
+      const safe=Object.fromEntries(Object.entries(reviews).filter(([,v])=>v && typeof v==='object').map(([k,v])=>{const {email,sub,documentReviews,...rest}=v;return [k,{...rest,name:!v.name||v.name.includes('@')?'Користувач Google':v.name}];}));
+      out.verification=JSON.stringify({...envelope(out),documentReviews:safe});
+    }
     return out;
   }
-  return {fingerprint,childrenIndex,parse,state,stale,invalidateIfChanged,record,sharedPerson};
+  return {fingerprint,childrenIndex,parse,state,stale,invalidateIfChanged,record,sharedPerson,crop,documents,documentFingerprint,documentState,documentReady,documentRecord};
 });

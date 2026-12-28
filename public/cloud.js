@@ -437,7 +437,9 @@
     const all=await listSheet(title), p=all.find(q=>q.id===id);
     if(!p) throw err('Людину не знайдено.',404);
     const index=Review.childrenIndex(all);
-    if(data.fingerprint!==Review.fingerprint(p,index))
+    const doc = data.documentFingerprint ? Review.documents(p).find(d=>Review.documentFingerprint(d)===data.documentFingerprint) : null;
+    if(data.documentFingerprint && !doc) throw err('Документ змінився або його видалено. Оновіть картку.',409);
+    if(!data.documentFingerprint && data.fingerprint!==Review.fingerprint(p,index))
       throw err('Інформація змінилася. Оновіть картку, перевірте її ще раз.',409);
     if(version!==activeVersion() || readToken()?.token!==token)
       throw err('Версія або акаунт змінилися. Повторіть дію.',409);
@@ -449,7 +451,8 @@
     const cell=await fetchSheets(token,'GET',`/values/${rng(title,idCol+row)}`);
     if(String(cell.values?.[0]?.[0] || '')!==id || version!==activeVersion() || readToken()?.token!==token)
       throw err('Таблиця або акаунт змінилися. Повторіть дію.',409);
-    p.verification=JSON.stringify(Review.record(p,index,identity,data.action));
+    p.verification=JSON.stringify(doc ? Review.documentRecord(p,doc,identity,data.action) : Review.record(p,index,identity,data.action));
+    if(p.verification.length>49000) throw err('Забагато перевірок у картці.',400);
     await fetchSheets(token,'PUT',`/values/${rng(title,col+row)}?valueInputOption=RAW`,{values:[[p.verification]]});
     return p;
   });
