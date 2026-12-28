@@ -405,3 +405,20 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
   .person-tabs { top: -20px; }
   .person-tabs button { font-size: 13px; }
 }
+
+/* Перевірка — окремо від зеленого акценту прямої лінії. */
+.card:has(.card-review) { padding-top: 9px; }
+.card:has(.card-review) .avatar { width: 48px; height: 48px; font-size: 17px; }
+.card:has(.card-review) .name { margin-top: 5px; }
+.card-review { position: absolute; left: 5px; right: 5px; bottom: 7px; border-radius: 7px; padding: 3px 2px; font-size: 10px; font-weight: 650; line-height: 1.25; overflow: hidden; }
+.card-review.pending { color: #805718; background: #fff2d9; border: 1px solid #ead8af; }
+.card-review.verified { color: #166348; background: #e5f4ea; border: 1px solid #bcd9c7; }
+.card-review span, .card-review small { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.card-review small { font-size: 10px; font-weight: 500; }
+.review-panel { margin: 14px 0 10px; border-radius: 12px; padding: 12px 14px; border: 1px solid #e7d4ae; background: #fff7e7; color: #73501e; }
+.review-panel.verified { border-color: #bcd9c7; background: #eff8f1; color: #1b634a; }
+.review-heading { font-size: 15px; font-weight: 700; margin-bottom: 5px; }
+.review-author, .review-email, .review-time, .review-local { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.review-email, .review-time { opacity: .85; margin-top: 2px; }
+.review-local { margin: 5px 0 0; }
+.review-panel button { margin-top: 10px; width: 100%; min-height: 44px; white-space: normal; }
