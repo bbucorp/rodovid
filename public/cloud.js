@@ -5,7 +5,8 @@
   const CFG = window.RODOVID_CLOUD;
   if (!CFG || !CFG.clientId || !CFG.spreadsheetId || window.RODOVID_STATIC) return;
 
-  const SCOPE = 'openid email https://www.googleapis.com/auth/spreadsheets';
+  const Review = window.RodovidReview;
+  const SCOPE = 'openid email profile https://www.googleapis.com/auth/spreadsheets';
   const K = { token: 'rodovid.cloud.token', email: 'rodovid.cloud.email', version: 'rodovid.cloud.version', state: 'rodovid.cloud.state', silent: 'rodovid.cloud.silent' };
   const MAIN = 'main', VERSION_PREFIX = 'Версія · ', SHEET = CFG.sheetName || 'Люди', MAX_CELL = 49000;
   const ls = {
@@ -132,6 +133,14 @@
     return d;
   }
 
+  async function googleIdentity(token) {
+    const r=await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {headers:{authorization:'Bearer '+token}});
+    if(!r.ok) throw err('Не вдалося підтвердити особу через Google. Увійдіть знову.', r.status);
+    const u=await r.json();
+    if(u.email_verified!==true || !u.email) throw err('Google не підтвердив ваш email.',403);
+    return u;
+  }
+
   async function boot() {
     if (document.documentElement.classList.contains('auth-popup')) return gate('popup');
     const t = readToken();
@@ -183,14 +192,14 @@
     id: 'ID', lastName: 'Прізвище', firstName: "Ім'я", patronymic: 'По батькові', maidenName: 'Дівоче прізвище', gender: 'Стать',
     birthDate: 'Дата народження', birthPlace: 'Місце народження', deathDate: 'Дата смерті', deathPlace: 'Місце смерті',
     occupation: 'Рід занять', contacts: 'Контакти', summary: 'Короткий опис', biography: 'Біографія', fatherId: 'ID батька',
-    motherId: 'ID матері', spouseIds: 'ID подружжя', createdAt: 'Створено', updatedAt: 'Оновлено', photo: 'Фото', documents: 'Документи JSON', places: 'Місця JSON',
+    motherId: 'ID матері', spouseIds: 'ID подружжя', createdAt: 'Створено', updatedAt: 'Оновлено', photo: 'Фото', documents: 'Документи JSON', places: 'Місця JSON', verification: 'Перевірка JSON',
   };
   const COLUMNS = Object.keys(HEADER_LABELS);
-  const TEXT_FIELDS = COLUMNS.filter((c) => !['id', 'spouseIds', 'createdAt', 'updatedAt'].includes(c));
+  const TEXT_FIELDS = COLUMNS.filter((c) => !['id', 'spouseIds', 'createdAt', 'updatedAt', 'verification'].includes(c));
   const splitIds = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : String(v || '').split(',').map((s) => s.trim()).filter(Boolean));
   function normalize(p) {
     const o = {};
-    for (const c of COLUMNS) o[c] = c === 'spouseIds' ? splitIds(p[c]) : (['documents', 'places'].includes(c) && Array.isArray(p[c]) ? JSON.stringify(p[c]) : (p[c] == null ? '' : String(p[c]).trim()));
+    for (const c of COLUMNS) o[c] = c === 'spouseIds' ? splitIds(p[c]) : ((['documents', 'places'].includes(c) && Array.isArray(p[c]) || c === 'verification' && p[c] && typeof p[c] === 'object') ? JSON.stringify(p[c]) : (p[c] == null ? '' : String(p[c]).trim()));
     if (!['M', 'F'].includes(o.gender)) {
       const g = o.gender.toLowerCase();
       o.gender = g.startsWith('ч') || g === 'm' ? 'M' : g.startsWith('ж') || g === 'f' ? 'F' : '';
@@ -380,7 +389,7 @@
     if (n.fatherId === n.id) n.fatherId = '';
     if (n.motherId === n.id) n.motherId = '';
     n.spouseIds = [...new Set(n.spouseIds.filter((s) => s !== n.id))];
-    return n;
+    return Review.invalidateIfChanged(base,n);
   }
   // Подружні зв'язки завжди двосторонні.
   async function syncSpouses(title, all, p) {
@@ -390,6 +399,7 @@
       if (should === has) continue;
       q.spouseIds = should ? [...q.spouseIds, p.id] : q.spouseIds.filter((s) => s !== p.id);
       q.updatedAt = new Date().toISOString();
+      Review.stale(q);
       await updateRow(title, q);
     }
   }
@@ -403,7 +413,7 @@
     await syncSpouses(title, all, p);
     if (data.childOf) {
       const child = all.find((q) => q.id === data.childOf);
-      if (child) { child[p.gender === 'F' ? 'motherId' : 'fatherId'] = p.id; child.updatedAt = now; await updateRow(title, child); }
+      if (child) { child[p.gender === 'F' ? 'motherId' : 'fatherId'] = p.id; child.updatedAt = now; Review.stale(child); await updateRow(title, child); }
     }
     return p;
   });
@@ -418,6 +428,31 @@
     await syncSpouses(title, all, p);
     return p;
   });
+  const verifyPerson = (id, data) => serial(async () => {
+    if (!['confirm','reopen'].includes(data.action)) throw err('Невідома дія перевірки.',400);
+    const version = await current(), title=sheetTitle(version);
+    if(data.version!==version) throw err('Відкрита версія змінилася. Оновіть картку.',409);
+    const token=await accessToken();
+    const identity=await googleIdentity(token);
+    const all=await listSheet(title), p=all.find(q=>q.id===id);
+    if(!p) throw err('Людину не знайдено.',404);
+    const index=Review.childrenIndex(all);
+    if(data.fingerprint!==Review.fingerprint(p,index))
+      throw err('Інформація змінилася. Оновіть картку, перевірте її ще раз.',409);
+    if(version!==activeVersion() || readToken()?.token!==token)
+      throw err('Версія або акаунт змінилися. Повторіть дію.',409);
+    const h=await ensureSheet(title), row=(await findRow(title))(id);
+    if(row<0) throw err('Людину не знайдено.',404);
+    const col=colLetter(h.header.indexOf('verification'));
+    // Re-read the exact ID before writing, in case another editor has moved rows.
+    const idCol=colLetter(h.header.indexOf('id'));
+    const cell=await fetchSheets(token,'GET',`/values/${rng(title,idCol+row)}`);
+    if(String(cell.values?.[0]?.[0] || '')!==id || version!==activeVersion() || readToken()?.token!==token)
+      throw err('Таблиця або акаунт змінилися. Повторіть дію.',409);
+    p.verification=JSON.stringify(Review.record(p,index,identity,data.action));
+    await fetchSheets(token,'PUT',`/values/${rng(title,col+row)}?valueInputOption=RAW`,{values:[[p.verification]]});
+    return p;
+  });
   const removePerson = (id) => serial(async () => {
     const title = sheetTitle(await current());
     const all = await listSheet(title);
@@ -428,7 +463,7 @@
       if (q.fatherId === id) { q.fatherId = ''; changed = true; }
       if (q.motherId === id) { q.motherId = ''; changed = true; }
       if (q.spouseIds.includes(id)) { q.spouseIds = q.spouseIds.filter((s) => s !== id); changed = true; }
-      if (changed) { q.updatedAt = new Date().toISOString(); await updateRow(title, q); }
+      if (changed) { q.updatedAt = new Date().toISOString(); Review.stale(q); await updateRow(title, q); }
     }
   });
 
@@ -440,9 +475,10 @@
     const [res, id, sub] = [parts[i + 1], parts[i + 2] && decodeURIComponent(parts[i + 2]), parts[i + 3]];
     const m = method.toUpperCase();
     if (res === 'people') {
-      if (!id && m === 'GET') return { people: await listSheet(sheetTitle(await current())), backend: 'sheets' };
+      if (!id && m === 'GET') { const version=await current(); return { people: await listSheet(sheetTitle(version)), backend:'sheets', version }; }
       if (!id && m === 'POST') return createPerson(body || {});
-      if (id && m === 'PUT') return updatePerson(id, body || {});
+      if (id && sub === 'verification' && m === 'POST') return verifyPerson(id, body || {});
+      if (id && !sub && m === 'PUT') return updatePerson(id, body || {});
       if (id && m === 'DELETE') { await removePerson(id); return { ok: true }; }
     }
     if (res === 'versions') {
@@ -487,11 +523,12 @@
   // Самодостатній HTML (як buildStaticHtml на сервері): стилі, скрипт, іконка й дані в одному файлі.
   async function buildStaticHtml(people, date, extra = {}) {
     const get = (f) => fetch(f, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw err('Не вдалося завантажити ' + f); return r.text(); });
-    const [html, css, js, svg] = await Promise.all(['index.html', 'style.css', 'app.js', 'icon.svg'].map(get));
+    const [html, css, js, svg, review] = await Promise.all(['index.html', 'style.css', 'app.js', 'icon.svg', 'review.js'].map(get));
     const safe = (s) => s.replace(/<\/(script|style)/gi, '<\\/$1');
     const data = JSON.stringify({ people, exportedAt: date, ...extra }).replace(/</g, '\\u003c');
     const icon = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
     return html
+      .replace(/<script src="review\.js"><\/script>/, () => `<script>${safe(review)}</script>`)
       .replace(/<script src="(config|cloud)\.js"><\/script>\s*/g, '')
       .replace(/<link rel="stylesheet" href="style.css">/, () => `<style>${safe(css)}</style>`)
       .replace(/href="icon.svg"/g, () => `href="${icon}"`)
@@ -511,7 +548,7 @@
       const people = v ? await peopleOf(v) : await listSheet(sheetTitle(await current()));
       const date = today();
       if (kind === 'json') return download(new Blob([JSON.stringify(people, null, 2)], { type: 'application/json' }), `family-tree-${date}.json`);
-      const shared = people.map(({ contacts, ...p }) => p);
+      const shared = people.map(Review.sharedPerson);
       if (kind === 'html') return download(new Blob([await buildStaticHtml(shared, date)], { type: 'text/html' }), `rodovid-${date}.html`);
       if (!win) throw err('Браузер заблокував нове вікно — дозвольте спливні вікна для цього сайту.');
       const html = await buildStaticHtml(shared, date, { print: true, autoPrint: true, flipped: u.searchParams.get('flipped') === '1' });

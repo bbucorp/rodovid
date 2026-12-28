@@ -15,7 +15,7 @@ function app() {
   }
   const rows=[{id:'a',firstName:'Марія',lastName:'Бохонко',maidenName:'Пилат',birthDate:'28.06.1876',gender:'F',spouseIds:[]}];
   const ctx=vm.createContext({document:{documentElement:el('html'),querySelector:el,addEventListener(){},querySelectorAll:()=>[]},
-    URL, window:{RODOVID_STATIC:{people:rows},addEventListener(){}}, localStorage:{getItem:()=>null,setItem(){},removeItem(){}},setTimeout(){},clearTimeout(){},requestAnimationFrame:f=>f(),console,performance,assert});
+    URL, window:{RodovidReview:require('../public/review'),RODOVID_STATIC:{people:rows},addEventListener(){}}, localStorage:{getItem:()=>null,setItem(){},removeItem(){}},setTimeout(){},clearTimeout(){},requestAnimationFrame:f=>f(),console,performance,assert});
   const run=s=>vm.runInContext(s,ctx);
   run(code);
   return {run,el};
@@ -64,6 +64,8 @@ test('specific proof, location uncertainty, legacy deduplication, safe rendering
     assert.equal(personTab,'description');
     assert($('#panelBody').innerHTML.includes('data-person-tab="documents"'));
     assert($('#panelBody').innerHTML.includes('data-person-tab="places"'));
+    assert($('#panelBody').innerHTML.includes('Потребує перевірки'));
+    assert(cardsEl.innerHTML.includes('card-review pending'));
   `);
 });
 test('historic atlas has all ten markers and opacity overlay',()=>{

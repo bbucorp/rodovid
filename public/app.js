@@ -827,8 +827,55 @@ $('#lineHome').onclick = () => {
   centerOn(lineRoot);
 };
 
+/* ---------------- перевірка інформації ---------------- */
+const Review = window.RodovidReview;
+let reviewIndex = new Map(), reviewStates = new Map(), reviewVersion = null;
+function reviewFor(p) {
+  if (!reviewStates.has(p.id)) reviewStates.set(p.id, Review.state(p,reviewIndex));
+  return reviewStates.get(p.id);
+}
+const reviewerName = r => r?.name || r?.email || 'Користувач Google';
+const reviewDate = r => r?.at ? new Date(r.at).toLocaleString('uk-UA',{dateStyle:'medium',timeStyle:'short'}) : '';
+function reviewBadge(p) {
+  if(compare) return '';
+  const state=reviewFor(p), r=state.record;
+  const label=state.confirmed?'Підтверджено':'Потребує перевірки';
+  const title=state.confirmed?label+' · '+reviewerName(r)+' · '+reviewDate(r):label;
+  return `<div class="card-review ${state.confirmed?'verified':'pending'}" title="${esc(title)}"><span>${state.confirmed?'✓':'•'} ${label}</span>${state.confirmed?`<small>${esc(reviewerName(r))}</small>`:''}</div>`;
+}
+function reviewPanel(p) {
+  if(compare) return '';
+  const state=reviewFor(p), r=state.record;
+  let detail='';
+  if(state.confirmed) detail=`<div class="review-author">Підтвердив(-ла) <b>${esc(reviewerName(r))}</b></div>${r.email && r.email!==r.name?`<div class="review-email">${esc(r.email)}</div>`:''}<div class="review-time">${esc(reviewDate(r))}</div>`;
+  else if(state.stale) detail=`<div class="review-author">Після перевірки змінено інформацію. Попередня перевірка — ${esc(reviewerName(r))}, ${esc(reviewDate(r))}.</div>`;
+  else if(r?.status==='review') detail=`<div class="review-author">Позначив(-ла) для повторної перевірки ${esc(reviewerName(r))}, ${esc(reviewDate(r))}.</div>`;
+  else detail='<div class="review-author">Ще ніхто не підтвердив цей запис.</div>';
+  const actions=readOnly()?'':window.RodovidCloud
+    ? state.confirmed?'<button class="btn review-reopen" data-act="reopen-review">Потребує повторної перевірки</button>':'<button class="btn primary review-confirm" data-act="confirm-review">✓ Підтвердити інформацію</button>'
+    : '<p class="review-local">Для персональної перевірки відкрий хмарну версію та увійди через Google.</p>';
+  return `<section class="review-panel ${state.confirmed?'verified':'pending'}"><div class="review-heading">${state.confirmed?'✓ Підтверджено':'● Потребує перевірки'}</div>${detail}${actions}</section>`;
+}
+async function setPersonReview(p, action, button) {
+  if (readOnly() || !window.RodovidCloud || !p) return;
+  if(!window.confirm(action==='confirm'?'Підтвердити, що ти перевірив(-ла) поточну інформацію про '+fullName(p)+'? Ім’я з Google та дата будуть записані в картці.':'Позначити інформацію про '+fullName(p)+' для повторної перевірки?')) return;
+  button.disabled=true;
+  try {
+    await api('POST','/api/people/'+encodeURIComponent(p.id)+'/verification',{action,version:reviewVersion,fingerprint:Review.fingerprint(p,reviewIndex)});
+    await load();
+    const fresh=byId.get(p.id);
+    if(action==='confirm' && (!fresh || !reviewFor(fresh).confirmed)) toast('Перевірку записано, але дані вже змінилися. Перевірте ще раз.',true);
+    else toast(action==='confirm'?'Інформацію підтверджено':'Позначено для повторної перевірки');
+  } catch(e) {
+    toast(e.message,true);
+    if(e.status===409) await load();
+  } finally { button.disabled=false; }
+}
+
 /* ---------------- render ---------------- */
 function render() {
+  reviewIndex=Review.childrenIndex(people);
+  reviewStates=new Map();
   if (!focus) return renderTree(null);
   // Кількість прихованих родичів рахуємо на повних даних, а малюємо лише видимих.
   const hidden = new Map([...focus.visible].filter((id) => byId.has(id)).map((id) => [id, hiddenRelatives(id).length]));
@@ -877,6 +924,7 @@ function renderTree(hidden) {
       ${p.patronymic ? `<div class="patronymic">${esc(p.patronymic)}</div>` : ''}
       <div class="surname">${esc(p.lastName)}</div>
       <div class="years">${esc(years(p))}</div>
+      ${reviewBadge(p)}
       ${hidden && hidden.get(p.id) ? `<button class="expand" data-expand="${p.id}" title="Показати родичів">+${hidden.get(p.id)}</button>` : ''}
     </div>`;
   }).join('');
@@ -952,6 +1000,7 @@ async function load() {
   try {
     const d = STATIC || (compare ? { people: compare.people } : await api('GET', '/api/people'));
     people = d.people;
+    reviewVersion = d.version || null;
     byId = new Map(people.map((p) => [p.id, p]));
     lineRoot = chooseRoot();
     if (selectedId && !byId.has(selectedId)) closePanel();
@@ -1296,6 +1345,7 @@ function renderPanel() {
       <h2>${esc(fullName(p))}</h2>
       <div class="sub">${p.maidenName ? `дів. ${esc(p.maidenName)} · ` : ''}${esc(years(p))}</div>
     </div>
+    ${reviewPanel(p)}
     <div class="view-actions">
       ${!focus && !compare ? `<button class="btn wide" data-act="pin">${lineRoot === p.id ? 'Прибрати акцент' : 'Пряма лінія від цієї людини'}</button>` : ''}
       <button class="btn" data-act="focus">🌳 Дерево предків</button>
@@ -1354,6 +1404,7 @@ $('#panelBody').addEventListener('click', async (e) => {
   if (!act) return;
   const p = byId.get(selectedId);
   const a = act.dataset.act;
+  if (a === 'confirm-review' || a === 'reopen-review') return setPersonReview(p,a==='confirm-review'?'confirm':'reopen',act);
   if (a === 'relate') return startPick(p.id);
   if (a === 'pin') return pinLine(lineRoot === p.id ? null : p.id);
   if (a === 'focus') return startFocus(p.id);
@@ -1882,7 +1933,7 @@ const DIFF_FIELDS = [
   ['lastName', 'Прізвище'], ['firstName', "Ім'я"], ['patronymic', 'По батькові'], ['maidenName', 'Дівоче прізвище'],
   ['gender', 'Стать'], ['birthDate', 'Дата народження'], ['birthPlace', 'Місце народження'],
   ['deathDate', 'Дата смерті'], ['deathPlace', 'Місце смерті / поховання'], ['occupation', 'Рід занять'],
-  ['contacts', 'Контакти'], ['summary', 'Короткий опис'], ['biography', 'Історія'], ['photo', 'Фото'], ['documents', 'Документи'], ['places', 'Місця'],
+  ['contacts', 'Контакти'], ['summary', 'Короткий опис'], ['biography', 'Історія'], ['photo', 'Фото'], ['documents', 'Документи'], ['places', 'Місця'], ['verification','Перевірка'],
 ];
 const GENDER = { M: 'чоловік', F: 'жінка' };
 
@@ -1901,7 +1952,7 @@ function diffTrees(A, B) {
   }
   const aOf = new Map([...map].map(([a, b]) => [b, a]));
   const nameIn = (byMap, id) => (byMap.has(id) ? fullName(byMap.get(id)) : '');
-  const show = (f, v) => (f === 'gender' ? GENDER[v] || '' : f === 'photo' ? (v ? 'є' : '') : v);
+  const show = (f, v) => (f === 'gender' ? GENDER[v] || '' : f === 'photo' ? (v ? 'є' : '') : f === 'verification' ? (Review.parse({verification:v})?.status || 'без перевірки') : v);
   const view = [], info = new Map();
   let added = 0, removed = 0, changed = 0;
   for (const b of B) {

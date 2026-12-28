@@ -3,6 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const Review = require('./public/review');
 const { Store } = require('./lib/store');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -56,7 +57,8 @@ async function api(req, res, url) {
     const id = parts[2] && decodeURIComponent(parts[2]);
     if (!id && m === 'GET') return send(res, 200, { people: await store.list(), backend: store.backend.kind });
     if (!id && m === 'POST') return send(res, 201, await store.create(await readBody(req)));
-    if (id && m === 'PUT') return send(res, 200, await store.update(id, await readBody(req)));
+    if (id && parts[3] === 'verification' && m === 'POST') return send(res, 403, {error:'Для персональної перевірки увійдіть у хмарну версію через Google.'});
+    if (id && !parts[3] && m === 'PUT') return send(res, 200, await store.update(id, await readBody(req)));
     if (id && m === 'DELETE') { await store.remove(id); return send(res, 200, { ok: true }); }
   }
 
@@ -93,7 +95,7 @@ async function api(req, res, url) {
   }
 
   if (parts[1] === 'export' && parts[2] === 'html' && m === 'GET') {
-    const people = (await exportPeople(url)).map(({ contacts, ...p }) => p);
+    const people = (await exportPeople(url)).map(Review.sharedPerson);
     const date = new Date().toISOString().slice(0, 10);
     res.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
@@ -103,7 +105,7 @@ async function api(req, res, url) {
   }
 
   if (parts[1] === 'export' && parts[2] === 'pdf' && m === 'GET') {
-    const people = (await exportPeople(url)).map(({ contacts, ...p }) => p);
+    const people = (await exportPeople(url)).map(Review.sharedPerson);
     const date = new Date().toISOString().slice(0, 10);
     const pdf = await renderPdf(buildStaticHtml(people, date, { print: true, flipped: url.searchParams.get('flipped') === '1' }));
     res.writeHead(200, {
@@ -132,6 +134,7 @@ function buildStaticHtml(people, date, extra = {}) {
   const data = JSON.stringify({ people, exportedAt: date, ...extra }).replace(/</g, '\\u003c');
   const icon = 'data:image/svg+xml;base64,' + Buffer.from(read('icon.svg')).toString('base64');
   return read('index.html')
+    .replace(/<script src="review\.js"><\/script>/, () => `<script>${safe(read('review.js'))}</script>`)
     .replace(/<script src="(config|cloud)\.js"><\/script>\s*/g, '')
     .replace(/<link rel="stylesheet" href="style.css">/, () => `<style>${safe(read('style.css'))}</style>`)
     .replace(/href="icon.svg"/g, () => `href="${icon}"`)
