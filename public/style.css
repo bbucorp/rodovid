@@ -356,3 +356,52 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 #lineClear { flex: none; width: 44px; font-size: 23px; }
 #lineBar button:hover { background: var(--accent-soft); }
 @media print { #lineBar { display: none; } }
+
+/* Особова картка: три незалежні вкладки */
+@media (min-width: 701px) {
+  .panel { width: min(480px, calc(100vw - 24px)); }
+}
+.person-tabs { display: flex; gap: 5px; padding: 5px; border-radius: 13px; background: #f1f3f0; margin: 18px 0 14px; position: sticky; top: -28px; z-index: 2; }
+.person-tabs button { flex: 1 1 0; border: 0; background: transparent; border-radius: 9px; padding: 11px 2px; min-height: 44px; font-family: inherit; font-size: 14px; font-weight: 600; color: #4a6057; cursor: pointer; white-space: nowrap; }
+.person-tabs button.active { background: white; color: #164f43; box-shadow: 0 1px 4px #0001; }
+.person-tabs small { font-size: 11px; margin-left: 2px; color: #526b61; }
+.person-section { min-width: 0; }
+.person-summary { font-size: 16px; font-weight: 550; margin: 0 0 18px; white-space: pre-wrap; }
+.record-add { width: 100%; margin: 0 0 12px; }
+.evidence-card { border: 1px solid #e0e7e1; border-radius: 14px; padding: 13px; margin-bottom: 12px; background: #fff; overflow: hidden; }
+.record-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.record-heading h4 { font-size: 16px; line-height: 1.35; margin: 0; flex: 1 1 150px; overflow-wrap: anywhere; }
+.record-status { color: #725015; background: #fcf1d9; font-size: 11px; border-radius: 8px; padding: 4px 7px; font-weight: 600; }
+.record-status.verified { color: #165f45; background: #e8f5eb; }
+.record-reference, .map-coordinates { color: #69746e; font-size: 13px; margin: 8px 0; overflow-wrap: anywhere; }
+.record-label { margin-top: 12px; font-weight: 650; font-size: 12px; color: #486358; }
+.record-text { font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 10px; }
+.record-link { display: block; padding: 10px 8px; border-radius: 8px; background: #edf5ef; color: #165f45; text-decoration: none; font-size: 14px; text-align: center; font-weight: 600; margin-top: 10px; }
+.record-empty { margin: 12px 0; padding: 12px; background: #f7f7f3; color: #56645d; border-radius: 9px; font-size: 14px; }
+.record-divider { font-size: 14px; color: #526b61; margin: 18px 0 9px; }
+.scan-frame { display: block; text-decoration: none; color: #185c4c; background: #f6f4ef; margin: 10px 0; border-radius: 9px; overflow: hidden; }
+.scan-frame img { width: 100%; height: auto; max-height: 340px; object-fit: contain; display: block; }
+.scan-frame span { display: block; font-size: 13px; text-align: center; padding: 8px; }
+.scan-dialog { border: 0; border-radius: 16px; max-width: 95vw; max-height: 95vh; padding: 12px; }
+.scan-dialog::backdrop { background: #142a24b0; }
+.scan-dialog img { max-width: 90vw; max-height: 80vh; object-fit: contain; display: block; margin-top: 10px; }
+.map-canvas { background: #f3f0e8; overflow: hidden; border: 1px solid #d8ded8; border-radius: 9px; aspect-ratio: 1.39; display: grid; place-items: center; }
+.map-canvas svg { width: 100%; height: 100%; display: block; }
+.map-slider { display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 600; color: #435b50; margin: 9px 0; }
+.map-slider input { min-width: 60px; flex: 1; accent-color: #2f5d50; height: 34px; }
+.map-credit { font-size: 11px; color: #66746a; margin: 6px 0; }
+.map-credit a { color: #2f5d50; }
+.map-warning { margin: 9px 0; padding: 8px 10px; border-radius: 8px; background: #fcf1df; color: #725015; font-size: 13px; }
+.google-preview { margin-top: 9px; font-size: 14px; color: #2f5d50; }
+.google-preview summary { cursor: pointer; padding: 9px 0; font-weight: 600; }
+.google-frame iframe { width: 100%; border: 0; border-radius: 8px; height: 230px; display: block; }
+.records-edit { margin: 18px 0; }
+.record-editor { border: 1px solid var(--border); padding: 12px; border-radius: 12px; min-width: 0; margin-bottom: 12px; display: grid; gap: 8px; }
+.record-editor-head { display: flex; justify-content: space-between; align-items: center; }
+.record-editor label { margin: 0; }
+.record-editor small { color: var(--muted); font-size: 12px; }
+.record-editor input[readonly] { color: #66746a; background: #f4f6f3; }
+@media (max-width: 700px) {
+  .person-tabs { top: -20px; }
+  .person-tabs button { font-size: 13px; }
+}

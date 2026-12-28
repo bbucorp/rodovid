@@ -913,7 +913,7 @@ function applyView(animate) {
 
 function availableWidth() {
   const w = viewport.clientWidth;
-  return !$('#panel').hidden && w > 700 ? w - 400 : w;
+  return !$('#panel').hidden && w > 700 ? w - Math.min(500, w - 20) : w;
 }
 
 function minZoom() {
@@ -1079,10 +1079,209 @@ function relChips(ids) {
   }).join('')}</div>`;
 }
 
+// Архівні свідчення й місця належать конкретній людині; у Sheets зберігаються як JSON.
+const houseCatalog = [{"id":"130","title":"№130 · Бохонки й Горбалі","period":"1857–1914 · Зона пошуку","lat":49.787072,"lng":23.680424,"radius":55,"description":"У цьому домі народилася Катерина Горбаль 1857 року. Після її шлюбу з Іваном Бохонком у №130 записували дітей, а згодом і онуків. Серед них Катерина Бохонко, майбутня Мельник, у метриці 1914 року.","note":"Зона між підписами 129 і 131. На плані видно перекреслення й накладені цифри. Котра саме споруда відповідала №130, ще не доведено. Однойменний номер у середмісті виключено.","docs":[{"url":"https://archium.tsdial.archives.gov.ua/static/files/104/1043920.jpg","title":"Катерина, 1857 ↗ 1316/1708"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/159/1590599.jpg","title":"Іван, 1878 ↗ 6452/6221"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/159/1590534.jpg","title":"Пелагія, 1896 ↗ 6452/6329"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/158/1582990.jpg","title":"Микола, 1901 ↗ 6456/6775"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/159/1593431.jpg","title":"Катерина, 1914 ↗ 6457/7151"}]},{"id":"77","title":"№77 · Бохонки й Легани","period":"1857–1902 · Ймовірна будівля","lat":49.784832,"lng":23.684675,"radius":35,"description":"У шлюбі Дмитра Бохонка й Анни Леган 1857 року вказано №77. Той самий номер мають записи їхніх шістьох синів і дітей Михайла Бохонка та Анни Смітки.","note":"Праворуч від позначення 551 є блідий рожевий підпис. На більшому фрагменті північніше читається №76. У записі про смерть Михайла 1901 року один над одним стоять 135 і 77. Без пояснення писаря окрему адресу №135 родині не приписую.","docs":[{"url":"https://archium.tsdial.archives.gov.ua/static/files/104/1041711.jpg","title":"Шлюб, 1857 ↗ 1321/2168"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/104/1043910.jpg","title":"Близнюки, 1871 ↗ 1316/1781"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/158/1589090.jpg","title":"Шлюб, 1891 ↗ 6448/5876"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/158/1582990.jpg","title":"Смерть, 1901 ↗ 6456/6775"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/158/1589126.jpg","title":"Ілля, 1902 ↗ 6448/5894"}]},{"id":"167","title":"№167 · Бохонки й Цуньовські","period":"1833–1873 · Зона пошуку","lat":49.788007,"lng":23.672795,"radius":85,"description":"Петро Бохонко та Євдокія Цуньовська. Їхні сини Дмитро й Іван народилися у №167. У шлюбі Івана з Катериною Горбаль 1873 року цей номер повторено.","note":"Число 167 читається на довгій смузі між сусідніми дворами. У межах смуги є кілька контурів. Овал охоплює двір, окрема хата невідома.","docs":[{"url":"https://archium.tsdial.archives.gov.ua/static/files/104/1044457.jpg","title":"Дмитро, 1835 ↗ 1309/1145"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/104/1044373.jpg","title":"Іван, 1841 ↗ 1309/1179"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/158/1589055.jpg","title":"Шлюб, 1873 ↗ 6448/5845"}]},{"id":"165","title":"№165 · Горбалі й Брудні","period":"1826–1833 · Зона пошуку","lat":49.788137,"lng":23.673625,"radius":65,"description":"Степан Горбаль та Марія, дочка Григорія Брудного. У записі про народження Миколи 18 травня 1829 року вказано №165. Його ототожнення з батьком Катерини Горбаль імовірне.","note":"Пошукова зона біля №167. Підписи наступних садиб накладаються на номери ділянок і межі. Надійно прочитати 165 на окремій споруді не вдалося.","docs":[{"url":"https://archium.tsdial.archives.gov.ua/static/files/104/1044404.jpg","title":"Микола, 1829 ↗ 1309/1126"}]},{"id":"142","title":"№142 · Олексій Горбаль","period":"1835 · Ймовірна будівля","lat":49.787266,"lng":23.677503,"radius":35,"description":"18 березня 1835 року в №142 записаний Олексій. Батьки Степан Горбаль і Марія, дочка Григорія Брудного, збігаються з подружжям із №165.","note":"Ймовірне читання на кінці будівлі біля 741, поруч із 141 і 143. До створення карти минуло 44 роки. Сам збіг батьків не доводить переселення.","docs":[{"url":"https://archium.tsdial.archives.gov.ua/static/files/104/1044457.jpg","title":"Олексій, 1835 ↗ 1309/1145"}]},{"id":"240","title":"№240 · Пилати й Колодії","period":"1868–1901 · Ймовірна будівля","lat":49.786847,"lng":23.65693,"radius":40,"description":"Михайло Пилат та Анастасія Колодій. Їхня дочка Марія народилася у №240 28 червня 1876 року. Під час вінчання з Іваном Бохонком у 1901 році біля Марії знову стоїть №240, біля Івана — №130.","note":"На видовженій жовтій будівлі поруч із чорним 988 читається 240. Остання цифра розмита. Враховано послідовність сусідніх номерів.","docs":[{"url":"https://archium.tsdial.archives.gov.ua/static/files/158/1589062.jpg","title":"Шлюб, 1868 ↗ 6448/5834"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/159/1590583.jpg","title":"Марія, 1876 ↗ 6452/6211"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/158/1589082.jpg","title":"Шлюб, 1901 ↗ 6448/5891"}]},{"id":"245","title":"№245 · Колодії та Смолки","period":"1831–1840 · Зона пошуку","lat":49.786975,"lng":23.654944,"radius":100,"description":"Подружжя Антонія Колодія й Софії Смолки. У №245 записано Тетяну, Євдокію, Онуфрія та Анастасію. Імовірно, саме ця Анастасія одружилася з Михайлом Пилатом.","note":"Група дворів біля підписів 246 і 248. Деякі цифри виправлено. Позначення на будівлі біля 1014 можна прочитати як 545. Точну прив’язку №245 залишено відкритою.","docs":[{"url":"https://archium.tsdial.archives.gov.ua/static/files/104/1044431.jpg","title":"Онуфрій, 1837 ↗ 1309/1157"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/104/1044469.jpg","title":"Анастасія, 1840 ↗ 1309/1171"}]},{"id":"221","title":"№221 · Анна Смітка","period":"1891 і 1902 · Номер читається","lat":49.786924,"lng":23.65995,"radius":35,"description":"На вінчанні з Михайлом Бохонком 16 листопада 1891 року Анна вказана під №221, Михайло під №77. У записі від 24 лютого 1902 року Анна вже вдова Михайла. Знову читається №221.","note":"Номер видно на довгій жовтій будівлі між 222 і 220. Два записи дозволяють пов’язати Анну з цим номером у різні роки. Дати її проживання залишаються невідомими.","docs":[{"url":"https://archium.tsdial.archives.gov.ua/static/files/158/1589090.jpg","title":"Анна, ліворуч унизу ↗ 6448/5876"},{"url":"https://archium.tsdial.archives.gov.ua/static/files/158/1589114.jpg","title":"Вдова, праворуч угорі ↗ 6448/5893"}]},{"id":"111","title":"№111 · Анна Маркун","period":"1902 · Номер читається","lat":49.786635,"lng":23.686244,"radius":35,"description":"У шлюбному записі Іллі Бохонка та Анни Маркун від 8 вересня 1902 року фігурують два номери. Для Іллі це №77, для Анни — №111.","note":"Під правою частиною суміжних будівель із номерами 660/2 і 660/1 видно рожеве 111. У шлюбній книзі немає доказу, що після весілля пара мешкала тут.","docs":[{"url":"https://archium.tsdial.archives.gov.ua/static/files/158/1589126.jpg","title":"Шлюб, 1902 ↗ 6448/5894"}]},{"id":"57","title":"№57 · Можливий ранній запис Бохонків","period":"1830 · гіпотеза · Номер читається","lat":49.785725,"lng":23.678572,"radius":30,"description":"21 липня 1830 року у №57 записаний Іван. Формула батьків схожа на запис Петра та Євдокії з №167. Цю дитину не ототожнено з Іваном, народженим 1841 року.","note":"Підпис 57 видно під жовтим контуром з номером 523. Будинок на плані читається, зв’язок з потрібною родиною поки не доведено.","docs":[{"url":"https://archium.tsdial.archives.gov.ua/static/files/104/1044462.jpg","title":"Іван, 1830 ↗ 1309/1130"}]}];
+const mapAsset = 'maps/horodok-google-maps.html';
+const mapPublic = 'https://bbucorp.github.io/rodovid/' + mapAsset;
+const listField = value => {
+  try {
+    const items = Array.isArray(value) ? value : JSON.parse(value || '[]');
+    return Array.isArray(items) ? items.filter(x => x && typeof x === 'object' && !Array.isArray(x)) : [];
+  } catch { return []; }
+};
+function webURL(v) {
+  try { const u = new URL(String(v || '').trim()); return ['https:', 'http:'].includes(u.protocol) ? u.href : ''; }
+  catch { return ''; }
+}
+function imageURL(v) {
+  return webURL(v) || (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v || '') ? v : '');
+}
+const isScan = url => /\.(?:jpe?g|png|webp)(?:[?#]|$)/i.test(url || '');
+const pointURL = (p) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([p.lat, p.lng].join(','));
+function coordinates(p) {
+  if (String(p.lat ?? '').trim() === '' || String(p.lng ?? '').trim() === '') return null;
+  const lat = Number(p.lat), lng = Number(p.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+function resolvedPlace(raw) {
+  const h = houseCatalog.find(h => h.id === String(raw.houseId));
+  if (!h) return raw;
+  return { ...raw, title: raw.title || 'Городок, ' + h.title, period: raw.period || h.period,
+    lat: h.lat, lng: h.lng, radius: h.radius, mapNote: h.note, mapDescription: h.description };
+}
+function legacySources(p) {
+  const existing = new Set(listField(p.documents).flatMap(d => [webURL(d.url), webURL(d.image)]).filter(Boolean));
+  const result = [];
+  // Старі посилання з описів показуємо окремо, поки не встановлено конкретний акт/рядок.
+  for (const line of [p.summary, p.biography].filter(Boolean).join('\n').split('\n')) {
+    for (const match of line.matchAll(/https?:\/\/[^\s<>"\]]+/gi)) {
+      const url = webURL(match[0].replace(/[.,;:)]+$/, ''));
+      if (url && !existing.has(url) && (isScan(url) || /archium|archives\.gov\.ua|familysearch|szukajwarchiwach|geneteka/i.test(url))) {
+        existing.add(url);
+        result.push({ title: 'Джерело з опису', url, image: isScan(url) ? url : '', evidence: line.trim(), status: 'review' });
+      }
+    }
+  }
+  return result;
+}
+function personPlaces(p) {
+  return listField(p.places).map(resolvedPlace);
+}
+// Можливий збіг тільки за іменем, прізвищем і роком зі вже дослідженої карти.
+const mapPersons = [
+  ['Катерина','Горбаль','1857','130','1043920','Народження Катерини Горбаль 1857 р., №130.'],
+  ['Катерина','Бохонко','1914','130','1593431','Метрика 1914 р. Катерини Бохонко (майбутньої Мельник); у дослідженні вказаний №130.'],
+  ['Дмитро','Бохонко','1835','167','1044457','Народження Дмитра Бохонка 1835 р., №167.'],
+  ['Іван','Бохонко','1841','167','1044373','Народження Івана Бохонка 1841 р., №167.'],
+  ['Іван','Бохонко','1830','57','1044462','Запис 21 липня 1830 р. у №57. Зв’язок із родиною лишається гіпотезою.'],
+  ['Микола','Горбаль','1829','165','1044404','Народження 18 травня 1829 р., №165; ототожнення з батьком Катерини потребує перевірки.'],
+  ['Олексій','Горбаль','1835','142','1044457','Запис 18 березня 1835 р., №142. Батьки Степан Горбаль і Марія, дочка Григорія Брудного.'],
+  ['Марія','Пилат','1876','240','1590583','Народження 28 червня 1876 р., №240; батьки Михайло Пилат та Анастасія Колодій.'],
+  ['Онуфрій','Колодій','1837','245','1044431','Запис 1837 р., №245; батьки Антоній Колодій і Софія Смолки.'],
+  ['Анастасія','Колодій','1840','245','1044469','Запис 1840 р., №245; ототожнення з дружиною Михайла Пилата імовірне.']
+];
+function mapMatches(p) {
+  const norm = x=>String(x || '').trim().toLocaleLowerCase('uk');
+  return mapPersons.filter(([name,surname,y]) => norm(p.firstName)===norm(name) &&
+    [p.lastName,p.maidenName].some(s=>norm(s)===norm(surname)) && year(p.birthDate)===y);
+}
+function mapDocumentSuggestions(p) {
+  const seen=new Set([...listField(p.documents),...legacySources(p)].map(d=>webURL(d.url)));
+  return mapMatches(p).flatMap(([, , ,house,scan,evidence])=>{
+    const h=houseCatalog.find(x=>x.id===house), d=h?.docs.find(d=>d.url.includes('/'+scan+'.'));
+    if(!d || seen.has(d.url)) return [];
+    seen.add(d.url);
+    return [{ title:d.title, url:d.url, image:d.url, evidence:evidence+' Звірити оригінал і точний рядок.', status:'review', contextLabel:'Зіставлення з дослідженням карти 1879 року' }];
+  });
+}
+
+function candidateHouses(p) {
+  const urls = new Set([...listField(p.documents), ...legacySources(p)].flatMap(d => [webURL(d.url), webURL(d.image)]).filter(Boolean));
+  const assigned = new Set(listField(p.places).map(x => String(x.houseId)));
+  const matches=new Set(mapMatches(p).map(m=>m[3]));
+  return houseCatalog.filter(h => !assigned.has(h.id) && (matches.has(h.id) || h.docs.some(d => urls.has(d.url))));
+}
+function sourceCard(d, i, candidate = false) {
+  const url = webURL(d.url), image = imageURL(d.image) || (isScan(url) ? url : '');
+  const source = url || (image && webURL(image));
+  return `<article class="evidence-card">
+    <div class="record-heading"><h4>${esc(d.title || 'Документ ' + (i + 1))}</h4><span class="record-status ${d.status === 'confirmed' && !candidate ? 'verified' : ''}">${d.status === 'confirmed' && !candidate ? 'Підтверджено' : 'Потребує перевірки'}</span></div>
+    ${d.reference ? `<p class="record-reference">${esc(d.reference)}</p>` : ''}
+    ${image ? `<a class="scan-frame" href="${esc(source || image)}" data-scan-view><img src="${esc(image)}" loading="lazy" referrerpolicy="no-referrer" alt="Скан документа: ${esc(d.title || '')}"><span>Збільшити скан</span></a>` : ''}
+    ${d.locator ? `<div class="record-label">Де шукати в документі</div><p class="record-text">${esc(d.locator)}</p>` : ''}
+    ${d.evidence ? `<div class="record-label">${candidate ? esc(d.contextLabel || 'Контекст із біографії') : 'Що документ підтверджує для цієї людини'}</div><p class="record-text">${esc(d.evidence)}</p>` : ''}
+    ${source ? `<a class="record-link" href="${esc(source)}" target="_blank" rel="noopener noreferrer">Оригінал / джерело ↗</a>` : ''}
+  </article>`;
+}
+function documentSection(p) {
+  const docs = listField(p.documents), candidates = legacySources(p), matches=mapDocumentSuggestions(p);
+  return `${!readOnly() ? '<button class="btn record-add" data-act="documents">＋ Додати або змінити документи</button>' : ''}
+    ${docs.map((d,i) => sourceCard(d,i)).join('')}
+    ${candidates.length ? '<h4 class="record-divider">Посилання зі старого опису — ще не розмічені</h4>' + candidates.map((d,i) => sourceCard(d,i,true)).join('') : ''}
+    ${matches.length ? '<h4 class="record-divider">Можливі документи з дослідження карти</h4>' + matches.map((d,i)=>sourceCard(d,i,true)).join('') : ''}
+    ${!docs.length && !candidates.length && !matches.length ? '<p class="record-empty">Документів ще немає. Додай скан, архівний шифр, рядок або колонку та поясни, які факти він доводить.</p>' : ''}`;
+}
+function placeCard(p, candidate = false) {
+  const co = coordinates(p), historic = houseCatalog.some(h => h.id === String(p.houseId));
+  const q = co ? [co.lat, co.lng].join(',') : p.title;
+  const google = q ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) : '';
+  return `<article class="evidence-card place-card">
+    <div class="record-heading"><h4>${esc(p.title || 'Місце')}</h4><span class="record-status ${p.status === 'confirmed' && !candidate ? 'verified' : ''}">${candidate ? 'Можливий зв’язок' : p.status === 'confirmed' ? 'Підтверджено джерелом' : 'Потребує перевірки'}</span></div>
+    ${p.period ? `<p class="record-reference">${esc(p.period)}</p>` : ''}
+    ${co ? `<div class="map-coordinates">${co.lat}, ${co.lng}${p.radius ? ' · радіус ≈ ' + esc(p.radius) + ' м' : ''}</div>` : '<p class="record-reference">Точні координати не встановлено</p>'}
+    ${historic ? `<div class="map-compare" data-house="${esc(p.houseId)}"><div class="map-canvas"><p class="record-empty">Завантаження історичної карти…</p></div><div class="map-slider"><span>Сучасна</span><input type="range" min="0" max="100" value="0" aria-label="Прозорість плану 1879 року"><span>1879</span></div><p class="map-credit">© OpenStreetMap contributors · ЦДІАЛ України · Gesher Galicia. <a href="${STATIC ? mapPublic : mapAsset}#h${esc(p.houseId)}" target="_blank" rel="noopener noreferrer">Повна карта ↗</a></p></div>` : ''}
+    ${q ? `<details class="google-preview" ${historic ? '' : 'open'}><summary>Перегляд Google Maps</summary><div class="google-frame" data-google="${esc(q)}"></div></details>` : ''}
+    ${p.evidence ? `<div class="record-label">Зв’язок із людиною</div><p class="record-text">${esc(p.evidence)}</p>` : ''}
+    ${p.mapDescription ? `<div class="record-label">Дані карти (про будинок)</div><p class="record-text">${esc(p.mapDescription)}</p>` : ''}
+    ${p.mapNote ? `<p class="map-warning">${esc(p.mapNote)}</p>` : ''}
+    ${google ? `<a class="record-link" href="${esc(google)}" target="_blank" rel="noopener noreferrer">${co ? 'Відкрити точку' : 'Знайти місце'} в Google Maps ↗</a>` : ''}
+  </article>`;
+}
+function placeSection(p) {
+  const places = personPlaces(p), candidates = candidateHouses(p);
+  // Місця народження/смерті не прирівнюємо до адрес проживання.
+  const lifeEvents = [
+    p.birthPlace && { title: p.birthPlace, period: ['Місце народження', p.birthDate].filter(Boolean).join(' · ') },
+    p.deathPlace && { title: p.deathPlace, period: ['Місце смерті / поховання', p.deathDate].filter(Boolean).join(' · ') }
+  ].filter(Boolean);
+  return `${!readOnly() ? '<button class="btn record-add" data-act="places">＋ Додати або змінити місця</button>' : ''}
+    ${places.map(x => placeCard(x)).join('')}
+    ${candidates.length ? '<h4 class="record-divider">Будинки з тих самих джерел — звірити конкретну особу</h4>' + candidates.map(h => placeCard(resolvedPlace({houseId:h.id}), true)).join('') : ''}
+    ${lifeEvents.length ? '<h4 class="record-divider">Місця життєвих подій (не обов’язково проживання)</h4>' + lifeEvents.map(x=>placeCard(x)).join('') : ''}
+    ${!places.length && !candidates.length && !lifeEvents.length ? '<p class="record-empty">Адреса проживання ще не встановлена. Можна додати координати або вибрати будинок із карти Городка.</p>' : ''}`;
+}
+let historicMapPromise;
+function historicMap() {
+  if (!historicMapPromise) historicMapPromise = fetch(STATIC ? mapPublic : mapAsset)
+    .then(r => { if (!r.ok) throw Error('Карта недоступна'); return r.text(); })
+    .then(html => {
+      const svg = new DOMParser().parseFromString(html, 'text/html').querySelector('#live');
+      if (!svg || !svg.querySelector('#plan')) throw Error('Не знайдено історичний шар');
+      return svg;
+    }).catch(e => { historicMapPromise = null; throw e; });
+  return historicMapPromise;
+}
+function activateMaps(section) {
+  for (const block of section.querySelectorAll('.map-compare')) {
+    if (block.dataset.started) continue;
+    block.dataset.started = '1';
+    historicMap().then(original => {
+      if (!block.isConnected) return;
+      const svg = original.cloneNode(true), marker = svg.querySelector('a[href="#h' + block.dataset.house + '"] circle');
+      if (!marker) throw Error('Точку не знайдено');
+      const x = Number(marker.getAttribute('cx')), y = Number(marker.getAttribute('cy'));
+      const radius = houseCatalog.find(h=>h.id===block.dataset.house)?.radius || 40;
+      const width = Math.max(330, radius * 4), height = width * .72;
+      svg.setAttribute('viewBox', [x-width/2,y-height/2,width,height].join(' '));
+      svg.removeAttribute('id');
+      svg.removeAttribute('width');
+      // Прибираємо чужі позначки; точка й радіус лишаються поверх обох шарів.
+      svg.querySelectorAll('a[href^="#h"], circle.radius').forEach(n => n.remove());
+      svg.querySelectorAll('script, foreignObject').forEach(n=>n.remove());
+      const ns='http://www.w3.org/2000/svg';
+      const zone=document.createElementNS(ns,'circle');
+      for (const [k,v] of Object.entries({cx:x,cy:y,r:radius,fill:'#a75c1630',stroke:'#a75c16','stroke-width':3,'stroke-dasharray':'6 4'})) zone.setAttribute(k,v);
+      const pin=document.createElementNS(ns,'circle');
+      for (const [k,v] of Object.entries({cx:x,cy:y,r:7,fill:'#a75c16',stroke:'#fff','stroke-width':2})) pin.setAttribute(k,v);
+      svg.append(zone,pin);
+      const layer=svg.querySelector('#plan');
+      // У картці одна незалежна копія; id не дублюємо в DOM.
+      layer.removeAttribute('id');
+      const slider=block.querySelector('input');
+      slider.oninput=()=>layer.setAttribute('opacity', Number(slider.value)/100);
+      slider.oninput();
+      block.querySelector('.map-canvas').replaceChildren(svg);
+    }).catch(()=>{ if (block.isConnected) block.querySelector('.map-canvas').textContent='Не вдалося завантажити накладення. Відкрий повну карту нижче.'; });
+  }
+  for (const d of section.querySelectorAll('.google-preview')) {
+    const frame=d.querySelector('.google-frame');
+    const load=()=>{ if (!d.open || frame.firstChild) return;
+      const iframe=document.createElement('iframe');
+      iframe.title='Google Maps — місце'; iframe.loading='lazy'; iframe.referrerPolicy='no-referrer';
+      iframe.src='https://maps.google.com/maps?output=embed&z=16&q='+encodeURIComponent(frame.dataset.google);
+      frame.append(iframe);
+    };
+    d.ontoggle=load; load();
+  }
+}
+let personTab = 'description', tabPerson = null;
+function showPersonTab(tab) {
+  personTab = tab;
+  for (const b of $('#panelBody').querySelectorAll('[data-person-tab]')) {
+    b.classList.toggle('active', b.dataset.personTab === tab);
+    b.setAttribute('aria-selected', String(b.dataset.personTab === tab));
+  }
+  for (const s of $('#panelBody').querySelectorAll('[data-person-section]')) {
+    s.hidden = s.dataset.personSection !== tab;
+    if (!s.hidden && tab === 'places') activateMaps(s);
+  }
+}
+
 function renderPanel() {
   const p = byId.get(selectedId);
   if (!p) return closePanel();
   const panel = $('#panel');
+  if (tabPerson !== p.id) { tabPerson=p.id; personTab='description'; panel.scrollTop=0; }
   const fact = (label, ...vals) => {
     const v = vals.filter(Boolean).join(', ');
     return v ? `<dt>${label}</dt><dd>${esc(v)}</dd>` : '';
@@ -1096,7 +1295,6 @@ function renderPanel() {
       ${avatar(p, 'xl')}
       <h2>${esc(fullName(p))}</h2>
       <div class="sub">${p.maidenName ? `дів. ${esc(p.maidenName)} · ` : ''}${esc(years(p))}</div>
-      ${p.summary ? `<div class="summary">${esc(p.summary)}</div>` : ''}
     </div>
     <div class="view-actions">
       ${!focus && !compare ? `<button class="btn wide" data-act="pin">${lineRoot === p.id ? 'Прибрати акцент' : 'Пряма лінія від цієї людини'}</button>` : ''}
@@ -1112,6 +1310,13 @@ function renderPanel() {
       <button class="btn" data-act="spouse">＋ ${spouseWord}</button>
       <button class="btn" data-act="child">＋ Дитина</button>
     </div>`}
+    <div class="person-tabs" role="tablist" aria-label="Інформація про людину">
+      <button role="tab" data-person-tab="description">Опис</button>
+      <button role="tab" data-person-tab="documents">Документи <small>${listField(p.documents).length + legacySources(p).length + mapDocumentSuggestions(p).length}</small></button>
+      <button role="tab" data-person-tab="places">Місця <small>${listField(p.places).length + candidateHouses(p).length}</small></button>
+    </div>
+    <section class="person-section" role="tabpanel" aria-label="Опис" data-person-section="description">
+    ${p.summary ? `<div class="person-summary">${esc(p.summary)}</div>` : ''}
     <dl class="facts">
       ${fact('Народження', p.birthDate, p.birthPlace)}
       ${fact('Смерть', p.deathDate, p.deathPlace)}
@@ -1125,11 +1330,24 @@ function renderPanel() {
       ${section('Діти', children)}
       ${section('Брати й сестри', sibs)}
     </div>
+    </section>
+    <section class="person-section" role="tabpanel" aria-label="Документи" data-person-section="documents" hidden>${personTab === 'documents' ? documentSection(p) : ''}</section>
+    <section class="person-section" role="tabpanel" aria-label="Місця" data-person-section="places" hidden>${personTab === 'places' ? placeSection(p) : ''}</section>
     ${readOnly() ? '' : '<div class="p-delete"><button class="link danger" data-act="delete">Видалити людину</button></div>'}`;
   panel.hidden = false;
+  showPersonTab(personTab);
 }
 
 $('#panelBody').addEventListener('click', async (e) => {
+  const scan=e.target.closest('[data-scan-view]');
+  if(scan){e.preventDefault(); const dlg=$('#scanDialog'); dlg.querySelector('img').src=scan.querySelector('img').src; dlg.showModal(); return;}
+  const tab = e.target.closest('[data-person-tab]');
+  if (tab) {
+    const p=byId.get(selectedId), key=tab.dataset.personTab;
+    const section=$('#panelBody').querySelector('[data-person-section="'+key+'"]');
+    if (!section.innerHTML && p) section.innerHTML=key==='documents'?documentSection(p):placeSection(p);
+    return showPersonTab(key);
+  }
   const go = e.target.closest('[data-goto]');
   if (go) { select(go.dataset.goto); centerOn(go.dataset.goto); return; }
   const act = e.target.closest('[data-act]');
@@ -1140,6 +1358,7 @@ $('#panelBody').addEventListener('click', async (e) => {
   if (a === 'pin') return pinLine(lineRoot === p.id ? null : p.id);
   if (a === 'focus') return startFocus(p.id);
   if (a === 'lineage') return showLineage(p.id);
+  if (a === 'documents' || a === 'places') { openEditor(p); return $('#edit-'+a).scrollIntoView({block:'start'}); }
   if (a === 'edit') openEditor(p);
   if (a === 'father' || a === 'mother') {
     const isF = a === 'mother';
@@ -1238,11 +1457,120 @@ $('#spouseAdd').addEventListener('change', (e) => {
   if (e.target.value) { editorSpouses.push(e.target.value); renderSpouses(); }
 });
 
+const recordFields = {
+  documents: [['title','Назва / тип документа'],['reference','Архів, фонд, опис, справа, аркуш / акт'],['url','Посилання на оригінал'],['image','Пряме посилання на скан / зображення'],['locator','Де саме згадка: сторінка, рядок, колонка'],['evidence','Що саме запис доводить для цієї людини'],['status','Статус перевірки']],
+  places: [['houseId','Будинок із карти Городка 1879'],['title','Місце / адреса'],['period','Період або дата згадки'],['lat','Широта'],['lng','Довгота'],['radius','Радіус похибки, м'],['evidence','Звідки відомо, що ця людина тут була'],['status','Статус зв’язку']]
+};
+function addRecord(type, record = {}) {
+  const region = $('#edit-'+type+'-list');
+  const el = document.createElement('fieldset');
+  el.className='record-editor';
+  el.innerHTML='<div class="record-editor-head"><b>'+ (type==='documents'?'Документ':'Місце')+'</b><button type="button" class="link danger" data-remove-record>Вилучити</button></div>' +
+    recordFields[type].map(([key,label]) => {
+      const val = esc(record[key] ?? '');
+      let input;
+      if (key==='status') input='<select data-field="status"><option value="review">Потребує перевірки</option><option value="confirmed" '+(record.status==='confirmed'?'selected':'')+'>Підтверджено джерелом</option></select>';
+      else if (key==='houseId') input='<select data-field="houseId"><option value="">Інше місце / власні координати</option>'+houseCatalog.map(h=>`<option value="${h.id}" ${String(record.houseId)===h.id?'selected':''}>${esc(h.title)} · ≈ ${h.radius} м</option>`).join('')+'</select>';
+      else if (['locator','evidence'].includes(key)) input=`<textarea data-field="${key}" rows="3">${val}</textarea>`;
+      else if (key==='image') input=`<input data-field="image" type="text" value="${val.startsWith('data:')?'':val}" placeholder="https://…"><input type="file" data-scan-upload accept="image/jpeg,image/png,image/webp"><button type="button" class="link" data-remove-scan>Прибрати мініскан</button><small data-scan-label>${val.startsWith('data:')?'Збережений мініскан.':'Або завантажений мініскан (стискається для Google Sheets). Для якості додай посилання на оригінал.'}</small>`;
+      else input=`<input data-field="${key}" value="${val}" ${['lat','lng','radius'].includes(key)?'inputmode="decimal"':''}>`;
+      return `<label>${label}${input}</label>`;
+    }).join('');
+  if (type==='documents' && String(record.image || '').startsWith('data:')) el.dataset.scan=record.image;
+  region.append(el);
+  if(type==='places') updateHouseFields(el);
+}
+function updateHouseFields(el) {
+  const h=houseCatalog.find(h=>h.id===el.querySelector('[data-field="houseId"]').value);
+  for(const k of ['lat','lng','radius']){
+    const field=el.querySelector('[data-field="'+k+'"]');
+    field.readOnly=!!h;
+    if(h) field.value=h[k];
+  }
+}
+function editorRecords(type) {
+  return [...$('#edit-'+type+'-list').querySelectorAll('.record-editor')].map(el=>{
+    const r=Object.fromEntries([...el.querySelectorAll('[data-field]')].map(x=>[x.dataset.field,x.value.trim()]));
+    if(type==='documents' && !r.image && el.dataset.scan) r.image=el.dataset.scan;
+    if(type==='places' && r.houseId) {
+      const h=houseCatalog.find(h=>h.id===r.houseId);
+      if(h) r.title ||= 'Городок, '+h.title;
+    }
+    return r;
+  }).filter(r=>Object.entries(r).some(([k,v])=>k!=='status' && v));
+}
+function validateRecords(type, records) {
+  for(const r of records) {
+    if(type==='documents') {
+      if(!r.title) throw Error('Вкажи назву кожного документа.');
+      if(r.url && !webURL(r.url)) throw Error('Посилання на оригінал має починатися з https:// або http://.');
+      if(r.image && !imageURL(r.image)) throw Error('Вкажи коректне посилання на зображення.');
+      if(r.status==='confirmed' && ((!r.url && !r.image) || !r.locator || !r.evidence))
+        throw Error('Для підтвердженого документа потрібні скан / посилання, місце згадки та пояснення.');
+    } else {
+      if(!r.title && !r.houseId) throw Error('Вкажи назву місця.');
+      if((r.lat || r.lng) && !coordinates(r)) throw Error('Координати мають бути двома числами: широта від −90 до 90, довгота від −180 до 180.');
+      if(r.radius && (!Number.isFinite(Number(r.radius)) || Number(r.radius)<0)) throw Error('Радіус похибки має бути невід’ємним числом.');
+      if(r.status==='confirmed' && !r.evidence) throw Error('Для підтвердженого місця вкажи джерело й зв’язок із людиною.');
+    }
+  }
+  const value=JSON.stringify(records);
+  if(value.length>49000) throw Error('Забагато даних для однієї клітинки Google Sheets. Заміни мініскани посиланнями на повні зображення.');
+  return value;
+}
+$('#edit-documents-add').onclick=()=>addRecord('documents');
+$('#edit-places-add').onclick=()=>addRecord('places');
+$('#import-map-places').onclick=()=>{
+  const current=new Set(editorRecords('places').map(p=>String(p.houseId)));
+  for(const h of candidateHouses(editing || {})) if(!current.has(h.id)){
+    addRecord('places',{houseId:h.id, title:'Городок, '+h.title, period:h.period, evidence:'Можливий зв’язок із записами дослідження карти. Потрібна перевірка конкретної особи.',status:'review'});
+    current.add(h.id);
+  }
+};
+$('#import-old-sources').onclick=()=>{
+  const current=new Set(editorRecords('documents').map(d=>webURL(d.url)));
+  for (const d of [...legacySources(editing || {}), ...mapDocumentSuggestions(editing || {})]) if(!current.has(d.url)) { addRecord('documents',d); current.add(d.url); }
+};
+form.addEventListener('click', e=>{
+  const b=e.target.closest('[data-remove-record]');
+  if(b) b.closest('.record-editor').remove();
+  const rm=e.target.closest('[data-remove-scan]');
+  if(rm){const el=rm.closest('.record-editor');delete el.dataset.scan;el.querySelector('[data-scan-label]').textContent='Мініскан прибрано.';}
+});
+form.addEventListener('change', async e=>{
+  const field=e.target;
+  if(field.dataset.field==='houseId') updateHouseFields(field.closest('.record-editor'));
+  if(field.dataset.field==='image') delete field.closest('.record-editor').dataset.scan;
+  if(!field.matches('[data-scan-upload]') || !field.files[0]) return;
+  const el=field.closest('.record-editor'), file=field.files[0];
+  field.value='';
+  const url=URL.createObjectURL(file);
+  try {
+    const im=await new Promise((resolve,reject)=>{const img=new Image(); img.onload=()=>resolve(img); img.onerror=()=>reject(Error('Зображення не відкривається')); img.src=url;});
+    let length=900, scan='';
+    const c=document.createElement('canvas');
+    for(let i=0;i<12;i++){
+      const scale=Math.min(1,length/Math.max(im.naturalWidth,im.naturalHeight)); c.width=Math.max(1,Math.round(im.naturalWidth*scale)); c.height=Math.max(1,Math.round(im.naturalHeight*scale));
+      const ctx=c.getContext('2d'); ctx.fillStyle='white'; ctx.fillRect(0,0,c.width,c.height); ctx.drawImage(im,0,0,c.width,c.height);
+      scan=c.toDataURL('image/jpeg',.62);
+      if(scan.length<=18000) break; length*=.8;
+    }
+    if(scan.length>18000) throw Error('Мініскан завеликий; використай посилання.');
+    el.dataset.scan=scan; el.querySelector('[data-field="image"]').value=''; el.querySelector('[data-scan-label]').textContent='Мініскан підготовлено. Збережи форму.';
+  }catch(err){toast(err.message,true);}finally{URL.revokeObjectURL(url);}
+});
+
 function openEditor(p, preset = {}, title) {
   if (readOnly()) return;
   editing = p || null;
   const src = p || preset;
   form.reset();
+  for (const key of ['documents','places']) {
+    $('#edit-'+key+'-list').replaceChildren();
+    for (const item of listField(src[key])) addRecord(key,item);
+  }
+  $('#import-old-sources').hidden = !(legacySources(src).length || mapDocumentSuggestions(src).length);
+  $('#import-map-places').hidden = !candidateHouses(src).length;
   for (const name of ['lastName', 'firstName', 'patronymic', 'maidenName', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'occupation', 'contacts', 'summary', 'biography']) {
     form[name].value = src[name] || '';
   }
@@ -1297,6 +1625,9 @@ $('#photoRemove').onclick = () => setPhoto('');
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(form).entries());
+  try {
+    for (const type of ['documents','places']) data[type]=validateRecords(type,editorRecords(type));
+  } catch(err) { toast(err.message,true); return; }
   data.spouseIds = editorSpouses;
   data.photo = editorPhoto;
   if (!editing && editorChildOf) data.childOf = editorChildOf;
@@ -1551,7 +1882,7 @@ const DIFF_FIELDS = [
   ['lastName', 'Прізвище'], ['firstName', "Ім'я"], ['patronymic', 'По батькові'], ['maidenName', 'Дівоче прізвище'],
   ['gender', 'Стать'], ['birthDate', 'Дата народження'], ['birthPlace', 'Місце народження'],
   ['deathDate', 'Дата смерті'], ['deathPlace', 'Місце смерті / поховання'], ['occupation', 'Рід занять'],
-  ['contacts', 'Контакти'], ['summary', 'Короткий опис'], ['biography', 'Історія'], ['photo', 'Фото'],
+  ['contacts', 'Контакти'], ['summary', 'Короткий опис'], ['biography', 'Історія'], ['photo', 'Фото'], ['documents', 'Документи'], ['places', 'Місця'],
 ];
 const GENDER = { M: 'чоловік', F: 'жінка' };
 
@@ -1579,7 +1910,7 @@ function diffTrees(A, B) {
     const a = aById.get(aid), changes = [];
     for (const [f, label] of DIFF_FIELDS) {
       const x = String(a[f] || '').trim(), y = String(b[f] || '').trim();
-      if (x !== y) changes.push({ label, from: show(f, x), to: show(f, y), long: f === 'biography' || f === 'summary' });
+      if (x !== y) changes.push({ label, from: show(f, x), to: show(f, y), long: ['biography','summary','documents','places'].includes(f) });
     }
     for (const [f, label] of [['fatherId', 'Батько'], ['motherId', 'Мати']]) {
       if ((map.get(a[f]) || a[f] || '') !== (b[f] || '')) changes.push({ label, from: nameIn(aById, a[f]), to: nameIn(bById, b[f]) });
