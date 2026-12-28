@@ -1,0 +1,37 @@
+# Публікує папку public/ на GitHub Pages у хмарному режимі (без сервера).
+# Потрібні змінні репозиторію (Settings → Secrets and variables → Actions → Variables):
+#   GOOGLE_CLIENT_ID — OAuth-клієнт типу «Web application»; SPREADSHEET_ID — ID Google-таблиці; SHEET_NAME — необов'язково.
+name: Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Хмарні налаштування
+        env:
+          CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          SHEET_ID: ${{ vars.SPREADSHEET_ID }}
+          SHEET_NAME: ${{ vars.SHEET_NAME }}
+        run: |
+          node -e "const e=process.env; if(!e.CLIENT_ID||!e.SHEET_ID){console.error('Задайте змінні GOOGLE_CLIENT_ID і SPREADSHEET_ID'); process.exit(1)}
+          require('fs').writeFileSync('public/config.js', 'window.RODOVID_CLOUD = ' + JSON.stringify({ clientId: e.CLIENT_ID, spreadsheetId: e.SHEET_ID, sheetName: e.SHEET_NAME || undefined }) + ';\n')"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: deployment
+        uses: actions/deploy-pages@v4

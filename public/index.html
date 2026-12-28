@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Родовід">
+  <meta name="theme-color" content="#f7f6f3">
+  <link rel="icon" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <title>Родовід</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Родовід</div>
+    <div class="search">
+      <input id="search" type="search" placeholder="Пошук людини…" autocomplete="off">
+      <div id="searchResults" class="search-results" hidden></div>
+    </div>
+    <div class="actions">
+      <button class="btn version-btn" id="versionBtn" title="Версії дерева">🗂 <span id="versionName">Основна</span></button>
+      <button class="btn primary" id="addPerson">＋ Людина</button>
+      <button class="icon-btn" id="flipBtn" title="Молодші зверху">⇅</button>
+      <button class="icon-btn" id="fitBtn" title="Показати все">⤢</button>
+      <button class="icon-btn" id="settingsBtn" title="Налаштування">⚙︎</button>
+    </div>
+  </header>
+
+  <div id="compareBar" class="compare-bar" hidden>
+    <span id="compareText"></span>
+    <button class="btn" id="compareList">Зміни</button>
+    <button class="btn" id="compareExit">✕ Вийти</button>
+  </div>
+
+  <div id="focusBar" class="focus-bar" hidden>
+    <span id="focusText"></span>
+    <button class="btn" id="focusCollapse">Згорнути все</button>
+    <button class="btn" id="focusExit">✕ Усе дерево</button>
+  </div>
+
+  <div id="relationBar" class="relation-bar" hidden>
+    <span id="relationText"></span>
+    <button class="btn" id="relationDetails" hidden>Ланцюжок</button>
+    <button class="icon-btn" id="relationClose" title="Скасувати">✕</button>
+  </div>
+
+  <main id="viewport">
+    <div id="canvas">
+      <svg id="links"></svg>
+      <div id="cards"></div>
+    </div>
+    <div id="empty" class="empty" hidden>
+      <div class="empty-icon">🌳</div>
+      <h1>Почніть своє дерево</h1>
+      <p>Додайте себе або найстаршого родича, якого пам'ятаєте.<br>Далі — батьків, дітей і подружжя прямо з картки.</p>
+      <button class="btn primary big" id="emptyAdd">Додати першу людину</button>
+    </div>
+    <div class="zoom">
+      <button class="icon-btn" id="zoomIn">＋</button>
+      <button class="icon-btn" id="zoomOut">−</button>
+    </div>
+  </main>
+
+  <aside id="panel" class="panel" hidden>
+    <button class="icon-btn close" data-close="panel">✕</button>
+    <div id="panelBody"></div>
+  </aside>
+
+  <div id="editor" class="modal" hidden>
+    <form class="sheet" id="editorForm" autocomplete="off">
+      <div class="sheet-head">
+        <button type="button" class="link" data-close="editor">Скасувати</button>
+        <h2 id="editorTitle">Нова людина</h2>
+        <button type="submit" class="link strong" id="saveBtn">Зберегти</button>
+      </div>
+      <div class="sheet-body">
+        <div class="photo-row">
+          <label class="photo-pick" id="photoPick">
+            <img id="photoPreview" alt="" hidden>
+            <span id="photoPlaceholder">＋ Фото</span>
+            <input type="file" id="photoInput" accept="image/*" hidden>
+          </label>
+          <button type="button" class="link danger" id="photoRemove" hidden>Прибрати фото</button>
+        </div>
+
+        <div class="grid3">
+          <label>Прізвище<input name="lastName"></label>
+          <label>Ім'я<input name="firstName" required></label>
+          <label>По батькові<input name="patronymic"></label>
+        </div>
+
+        <div class="field">
+          <span class="label">Стать</span>
+          <div class="segmented" id="genderSeg">
+            <button type="button" data-v="M">Чоловік</button>
+            <button type="button" data-v="F">Жінка</button>
+            <button type="button" data-v="">Не вказано</button>
+          </div>
+          <input type="hidden" name="gender">
+        </div>
+
+        <label id="maidenField">Дівоче / попереднє прізвище<input name="maidenName"></label>
+
+        <div class="grid2">
+          <label>Дата народження<input name="birthDate" placeholder="дд.мм.рррр або рік"></label>
+          <label>Місце народження<input name="birthPlace"></label>
+          <label>Дата смерті<input name="deathDate" placeholder="якщо відомо"></label>
+          <label>Місце смерті / поховання<input name="deathPlace"></label>
+        </div>
+
+        <label>Рід занять<input name="occupation" placeholder="наприклад: вчителька, інженер"></label>
+        <label>Контакти<input name="contacts" placeholder="телефон, email, адреса"></label>
+        <label>Короткий опис<input name="summary" placeholder="одним реченням"></label>
+        <label>Історія, спогади, додаткова інформація<textarea name="biography" rows="5"></textarea></label>
+
+        <h3>Родинні зв'язки</h3>
+        <div class="grid2">
+          <label>Батько<select name="fatherId"></select></label>
+          <label>Мати<select name="motherId"></select></label>
+        </div>
+        <div class="field">
+          <span class="label">Чоловік / дружина</span>
+          <div id="spouseChips" class="chips"></div>
+          <select id="spouseAdd"></select>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <div id="settings" class="modal" hidden>
+    <form class="sheet" id="settingsForm" autocomplete="off">
+      <div class="sheet-head">
+        <button type="button" class="link" data-close="settings">Закрити</button>
+        <h2>Налаштування</h2>
+        <span></span>
+      </div>
+      <div class="sheet-body">
+        <div id="settingsStatus" class="status"></div>
+
+        <div id="cloudSection" hidden>
+          <h3>Доступ</h3>
+          <p class="hint">Дерево бачать і редагують лише ті, з ким поділено Google-таблицю: відкрийте таблицю → «Поділитися» → додайте email (<b>Редактор</b> — може змінювати, <b>Читач</b> — лише перегляд). Новий акаунт також треба додати в список тестових користувачів застосунку в Google Cloud.</p>
+          <div class="row"><button type="button" class="btn" id="signOutBtn">Вийти з акаунта</button></div>
+        </div>
+        <div id="dbSection">
+        <h3>База даних — Google Sheets</h3>
+        <div class="segmented" id="authSeg">
+          <button type="button" data-v="oauth">Вхід через Google</button>
+          <button type="button" data-v="service">Ключ сервісного акаунта</button>
+        </div>
+        <input type="hidden" name="authType" value="oauth">
+
+        <label>Посилання на таблицю або її ID
+          <input name="spreadsheetId" placeholder="https://docs.google.com/spreadsheets/d/…">
+          <small class="hint" data-auth="oauth">Залиште порожнім — створимо нову таблицю «Родовід» у вашому Google Drive.</small>
+        </label>
+        <label>Назва аркуша<input name="sheetName" placeholder="Люди"></label>
+
+        <div data-auth="oauth" class="auth-block">
+          <label>Client ID (або вміст JSON-файлу OAuth-клієнта)<textarea name="clientId" rows="2" placeholder="1234…apps.googleusercontent.com"></textarea></label>
+          <label>Client secret<input name="clientSecret" placeholder="GOCSPX-…"></label>
+        </div>
+        <div data-auth="service" class="auth-block">
+          <label>JSON ключ сервісного акаунта<textarea name="serviceAccountJson" rows="5" placeholder='{ "type": "service_account", ... }'></textarea></label>
+        </div>
+
+        <label class="check"><input type="checkbox" name="importLocal" checked> Перенести поточні локальні дані, якщо таблиця порожня</label>
+        <div class="row">
+          <button type="submit" class="btn primary" id="connectBtn">Увійти через Google</button>
+          <button type="button" class="btn" id="disconnectBtn" hidden>Відключити</button>
+        </div>
+
+        <details class="help" data-auth="oauth">
+          <summary>Як отримати Client ID (≈5 хвилин, без ключів сервісного акаунта)</summary>
+          <ol>
+            <li>Відкрийте <b>console.cloud.google.com</b> і виберіть або створіть проєкт.</li>
+            <li>«APIs &amp; Services → Library» → увімкніть <b>Google Sheets API</b>.</li>
+            <li>«APIs &amp; Services → OAuth consent screen» (Google Auth Platform): назва застосунку — будь-яка, тип користувачів — <b>Internal</b>, якщо це акаунт організації. Для звичайного Gmail — <b>External</b>, потім додайте свій email у «Test users» або натисніть «Publish app».</li>
+            <li>«Credentials → Create credentials → OAuth client ID», тип — <b>Desktop app</b>. Скопіюйте Client ID і Client secret (або завантажте JSON і вставте його вміст у поле Client ID).</li>
+            <li>Натисніть «Увійти через Google» і дозвольте доступ до таблиць.</li>
+          </ol>
+          <p>Вхід робиться один раз і лише на комп'ютері, де запущено сервер (<b>http://localhost:3000</b>). Після цього дерево працює з усіх пристроїв.</p>
+          <p>Якщо застосунок External у режимі «Testing», Google вимагатиме повторного входу кожні 7 днів. Щоб цього не було, оберіть Internal або «Publish app».</p>
+        </details>
+        <details class="help" data-auth="service">
+          <summary>Як отримати ключ сервісного акаунта</summary>
+          <ol>
+            <li>У Google Cloud увімкніть <b>Google Sheets API</b>.</li>
+            <li>«IAM &amp; Admin → Service Accounts» → створіть акаунт → «Keys → Add key → JSON».</li>
+            <li>Поділіться таблицею з email сервісного акаунта з правами <b>Редактор</b>.</li>
+          </ol>
+          <p>Якщо організація забороняє ключі (<i>iam.disableServiceAccountKeyCreation</i>), скористайтеся входом через Google.</p>
+        </details>
+        </div>
+
+        <h3>Експорт</h3>
+        <p class="hint"><b>PDF</b> — відкривається на будь-якому телефоні (Telegram, Viber, пошта, «Файли») у такому ж вигляді, як тут; масштабується пальцями. <b>HTML</b> — інтерактивна версія з пошуком і картками людей, відкривати в браузері. Обидва — лише перегляд, без контактів.</p>
+        <div class="export-row">
+          <a class="btn primary" id="pdfLink" href="/api/export/pdf">Дерево в PDF</a>
+          <a class="btn" href="/api/export/html">Інтерактивне (HTML)</a>
+          <a class="btn" href="/api/export">Резервна копія (JSON)</a>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <div id="versions" class="modal" hidden>
+    <div class="sheet">
+      <div class="sheet-head">
+        <button type="button" class="link" data-close="versions">Закрити</button>
+        <h2>Версії дерева</h2>
+        <span></span>
+      </div>
+      <div class="sheet-body">
+        <p class="hint">Кожна версія — окрема повна копія дерева (окремий аркуш у Google-таблиці). Правки йдуть в активну версію.</p>
+        <div id="versionList" class="version-list"></div>
+
+        <h3>Нова версія</h3>
+        <label>Назва<input id="newVersionName" placeholder="наприклад: Перевірена, Чернетка з архіву"></label>
+        <div class="export-row">
+          <button type="button" class="btn primary" id="saveVersionBtn">Зберегти копію активної</button>
+          <button type="button" class="btn" id="emptyVersionBtn">Порожня</button>
+          <label class="btn file-btn">Завантажити з файлу (JSON)<input type="file" id="importVersion" accept=".json,application/json" hidden></label>
+        </div>
+
+        <h3>Порівняти дві версії</h3>
+        <div class="grid2">
+          <label>Було<select id="cmpA"></select></label>
+          <label>Стало<select id="cmpB"></select></label>
+        </div>
+        <button type="button" class="btn primary" id="compareBtn">Порівняти</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="config.js"></script>
+  <script src="cloud.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
