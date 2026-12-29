@@ -109,7 +109,7 @@ function computeLayout(direct = new Set(), aligned = false) {
       coparents.get(a).add(b);
     }
   }
-  const isSpouse = (a, b) => spousesOf(byId.get(a)).includes(b);
+  const isSpouse = (a, b) => spousesOf(byId.get(a)).includes(b) || spousesOf(byId.get(b)).includes(a);
   const partners = (id) => [...new Set([...spousesOf(byId.get(id)), ...(coparents.get(id) || [])])];
 
   // 1. Покоління за точними зв'язками: дитина рівно на рівень нижче батьків, пари — на одному рівні.
@@ -1121,7 +1121,7 @@ function renderTree(hidden) {
   const chain = relation?.filtered ? relation : null;
   syncParentAlignmentButton(!!chain);
   const key = chain ? 'relation-chain:' + JSON.stringify([chain.nodes, chain.steps, people.map(p => [p.id, p.spouseIds])])
-    : (parentAligned ? 'line-aligned-v2:' : 'line-v2:') + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
+    : (parentAligned ? 'line-aligned-v3:' : 'line-v3:') + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
   if (key !== layoutKey) {
     setBaseLayout(chain ? computeRelationLayout(chain) : cachedLayout(key) || computeLayout(direct, parentAligned));
     layoutKey = key;
@@ -1148,7 +1148,13 @@ function renderTree(hidden) {
   document.documentElement.classList.toggle('relating', !!relation);
   linksEl.innerHTML = tagged
     .map(({ p, rel, main }) => `<path d="${p.d}" class="${p.cls || ''}${rel ? ' rel' : main ? ' direct' : selectedId && !relation && p.ids.includes(selectedId) ? ' hl' : ''}"/>`)
-    .join('') + layout.labels.map((l) => `<text x="${l.x}" y="${l.y}">${esc(l.text)}</text>`).join('');
+    .join('') + tagged.filter(({p})=>p.cls==='spouse').map(({p,rel})=>{
+      const [a,b]=p.ids.map(id=>layout.pos.get(id));
+      if(!a||!b)return '';
+      // Центр проміжку між картками, навіть коли шлюбна лінія розтягнута.
+      const x=(a.x+b.x+CW)/2, y=(a.y+b.y+CH)/2;
+      return `<text class="spouse-heart${rel?' rel':''}" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" role="img" aria-label="Подружжя">♥</text>`;
+    }).join('') + layout.labels.map((l) => `<text x="${l.x}" y="${l.y}">${esc(l.text)}</text>`).join('');
   cardsEl.innerHTML = people.map((p) => {
     const { x, y } = layout.pos.get(p.id);
     const cls = ['card', p.gender, p.deathDate ? 'deceased' : '', p.id === selectedId ? 'selected' : '', p._diff ? 'diff-' + p._diff : '',

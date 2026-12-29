@@ -543,3 +543,17 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
   .family-controls select { flex:1 1 auto; min-width:0; max-width:48vw; }
   .align-parents-btn, #treeCount { flex:none; }
 }
+
+
+/* Шлюб — червона лінія з окремим сердечком, не лінія кровної спорідненості. */
+#links path.spouse,
+#links path.spouse.direct,
+#links path.spouse.hl,
+#links path.spouse.rel { stroke:#c94b5a; stroke-dasharray:none; stroke-width:max(2.5px,var(--branch-width,2px)); stroke-linecap:round; }
+#links path.spouse.rel { stroke-width:max(5px,var(--direct-width,5px)); }
+#links text.spouse-heart {
+  fill:#c94b5a; stroke:var(--bg); stroke-width:3px; stroke-linejoin:round;
+  paint-order:stroke fill; font-size:23px; font-weight:700; letter-spacing:0;
+  font-family:Arial,"Segoe UI Symbol",sans-serif;
+}
+.relating #links text.spouse-heart:not(.rel) { opacity:.35; }
