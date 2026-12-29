@@ -15,6 +15,14 @@
 <body>
   <header class="topbar">
     <div class="brand">Родовід</div>
+    <div class="family-controls">
+      <select id="familyMode" aria-label="Фільтр спорідненості" title="Фільтр спорідненості">
+        <option value="blood-spouses" selected>Кровні + подружжя</option>
+        <option value="blood">Лише кровні</option>
+        <option value="all">Усі родичі</option>
+      </select>
+      <span id="treeCount" role="status" aria-live="polite" title="Видимі люди / усі люди">0 / 0</span>
+    </div>
     <div class="search">
       <input id="search" type="search" placeholder="Пошук людини…" autocomplete="off">
       <div id="searchResults" class="search-results" hidden></div>
