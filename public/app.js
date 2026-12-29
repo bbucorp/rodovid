@@ -30,6 +30,7 @@ let pendingRestoredFocus = null;
 const readOnly = () => !!STATIC || !!compare;
 const storage = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 let flipped = STATIC && 'flipped' in STATIC ? !!STATIC.flipped : storage.get('rodovid.flipped') === '1';
+let parentAligned = !STATIC && storage.get('rodovid.parentAligned') === '1';
 const view = { x: 0, y: 0, s: 1 };
 let firstLoad = true;
 
@@ -87,7 +88,7 @@ function siblingsOf(p) {
 
 /* ---------------- layout ---------------- */
 // Вага прямої гілки впливає на порядок і вирівнювання, але не на склад сімей.
-function computeLayout(direct = new Set()) {
+function computeLayout(direct = new Set(), aligned = false) {
   const hasKids = new Set(people.flatMap((q) => [q.fatherId, q.motherId]).filter(Boolean));
   const isolated = people.filter((p) => !parentsOf(p).length && !spousesOf(p).length && !hasKids.has(p.id))
     .sort((a, b) => fullName(a).localeCompare(fullName(b), 'uk'));
@@ -663,6 +664,88 @@ function computeLayout(direct = new Set()) {
       if (best >= before - 0.5) break;
     }    evaluate();
   }
+
+  // Альтернативна розкладка: середина батьків над серединою групи їхніх дітей.
+  // Рівності геометрично несумісні для деяких переплетених родин. Мінімізуємо
+  // залишковий зсув, зберігаючи порядок блоків і тверді обмеження відстані.
+  let alignmentError = null;
+  if (aligned) {
+    const equations = [];
+    for (const {parents, children} of groups.values()) {
+      const ordered = [...children].sort((a,b) => cx(a)-cx(b));
+      const endpoints = [ordered[0], ordered[ordered.length-1]];
+      const coeff = new Map();
+      let constant = 0;
+      const add = (id, weight) => {
+        const i = unitOf.get(id).key;
+        coeff.set(i, (coeff.get(i) || 0) + weight);
+        constant += weight * offset(id);
+      };
+      parents.forEach(id => add(id, 1/parents.length));
+      endpoints.forEach(id => add(id, -0.5));
+      const terms = [...coeff].filter(([,a]) => Math.abs(a)>1e-9);
+      equations.push({terms, constant});
+    }
+
+    // Проєкція кожного покоління на допустимі неперекривні позиції (PAVA).
+    const constraints = rows.filter(Boolean).map(row => {
+      const shifts = [0];
+      for (let i=1;i<row.length;i++) shifts[i] = shifts[i-1] +
+        (row[i-1].w + row[i].w)/2 + (row[i-1].sib === row[i].sib ? SIB_GAP : UNIT_GAP);
+      return {ids:row.map(u=>u.key), shifts};
+    });
+    function project(values) {
+      for (const {ids,shifts} of constraints) {
+        const blocks = [];
+        for (let i=0;i<ids.length;i++) {
+          blocks.push({from:i,to:i,sum:values[ids[i]]-shifts[i],n:1});
+          while (blocks.length > 1) {
+            const b=blocks[blocks.length-1], a=blocks[blocks.length-2];
+            if (a.sum/a.n <= b.sum/b.n) break;
+            blocks.pop(); a.to=b.to; a.sum+=b.sum; a.n+=b.n;
+          }
+        }
+        for (const b of blocks) for (let i=b.from;i<=b.to;i++)
+          values[ids[i]]=b.sum/b.n+shifts[i];
+      }
+      return values;
+    }
+    const loss = values => {
+      let result=0;
+      for (const {terms,constant} of equations) {
+        let r=constant;
+        for (const [i,a] of terms) r+=a*values[i];
+        result+=r*r;
+      }
+      return result;
+    };
+    // Верхня межа норми AᵀA гарантує стабільний крок градієнта.
+    const rowSums=units.map(()=>0);
+    for (const {terms} of equations) {
+      const sum=terms.reduce((v,[,a])=>v+Math.abs(a),0);
+      for (const [i,a] of terms) rowSums[i]+=Math.abs(a)*sum;
+    }
+    const step=1/Math.max(1,...rowSums);
+    let x=project(units.map(u=>u.x)), z=[...x], t=1, best=[...x], bestLoss=loss(x);
+    // Прискорений проєктований градієнт: точне центрування де можливе.
+    for (let k=0;k<600 && bestLoss>1e-6;k++) {
+      const gradient=units.map(()=>0);
+      for (const {terms,constant} of equations) {
+        let r=constant;
+        for (const [i,a] of terms) r+=a*z[i];
+        for (const [i,a] of terms) gradient[i]+=a*r;
+      }
+      const next=project(z.map((v,i)=>v-step*gradient[i]));
+      const e=loss(next);
+      if (e<bestLoss) { bestLoss=e; best=[...next]; }
+      const nextT=(1+Math.sqrt(1+4*t*t))/2;
+      z=next.map((v,i)=>v+(t-1)/nextT*(v-x[i]));
+      x=next; t=nextT;
+    }
+    units.forEach((u,i)=>u.x=best[i]);
+    alignmentError=Math.sqrt(bestLoss/Math.max(1,equations.length));
+  }
+
   const pos = new Map();
   const minX = units.length ? Math.min(...units.map((u) => u.x - u.w / 2)) : 0;
   let maxX = 0, maxY = 0;
@@ -694,7 +777,7 @@ function computeLayout(direct = new Set()) {
   }
 
   const cost = tree.length > 2 ? score() : 0;
-  return { pos, paths, labels, width: maxX + PAD, height: maxY + PAD, cost, crossings: lastCross, mirrorH, isolated: isolated.map((p) => p.id) };
+  return { pos, paths, labels, width: maxX + PAD, height: maxY + PAD, cost, crossings: lastCross, mirrorH, isolated: isolated.map((p) => p.id), aligned, alignmentError };
 }
 
 /* ---------------- фонове уточнення розкладки ---------------- */
@@ -733,7 +816,7 @@ function getLayoutWorker() {
       ...Object.entries(helpers).map(([n, fn]) => `const ${n} = ${fn.toString()};`),
       computeLayout.toString(),
       'self.onmessage = (e) => { const d = e.data; people = d.people; byId = new Map(people.map((p) => [p.id, p])); ',
-      '  self.__layoutBudget = d.budget; postMessage({ key: d.key, layout: computeLayout(new Set(d.direct)) }); };',
+      '  self.__layoutBudget = d.budget; postMessage({ key: d.key, layout: computeLayout(new Set(d.direct), d.aligned) }); };',
     ].join('\n');
     layoutWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     layoutWorker.onmessage = (e) => {
@@ -742,8 +825,12 @@ function getLayoutWorker() {
       if (key !== layoutKey || !baseLayout) return;
       L.deep = true;
       L.pos = new Map(L.pos);
-      const better = L.crossings < baseLayout.crossings ||
+      const fewerCrossings = L.crossings < baseLayout.crossings ||
         (L.crossings === baseLayout.crossings && L.cost < baseLayout.cost - 1);
+      const better = L.aligned
+        ? L.alignmentError < baseLayout.alignmentError - 0.05 ||
+          (Math.abs(L.alignmentError - baseLayout.alignmentError) <= 0.05 && fewerCrossings)
+        : fewerCrossings;
       if (better || !baseLayout.deep) saveLayoutCache(key, better ? L : baseLayout);
       baseLayout.deep = true;
       if (better) {
@@ -764,7 +851,7 @@ function getLayoutWorker() {
   return layoutWorker;
 }
 
-function requestDeepLayout(key, direct) {
+function requestDeepLayout(key, direct, aligned = false) {
   if (PRINT || (baseLayout && baseLayout.deep)) return;
   // Попередній розрахунок застарів — зупиняємо його, щоб не стояти в черзі.
   if (layoutWorker && layoutWorker.busy) { layoutWorker.terminate(); layoutWorker = null; }
@@ -773,7 +860,7 @@ function requestDeepLayout(key, direct) {
   const lite = people.map(({ id, fatherId, motherId, spouseIds, gender, birthDate, firstName, lastName, patronymic }) =>
     ({ id, fatherId, motherId, spouseIds, gender, birthDate, firstName, lastName, patronymic }));
   w.busy = true;
-  w.postMessage({ key, people: lite, direct: [...direct], budget: DEEP_BUDGET });
+  w.postMessage({ key, people: lite, direct: [...direct], budget: DEEP_BUDGET, aligned });
 }
 
 // Перевернутий вигляд (наймолодші зверху) — дзеркало тієї ж розкладки, тож оптимізація спільна для обох напрямків.
@@ -1003,12 +1090,13 @@ function renderTree(hidden) {
   const root = compare && compare.filter !== 'all' ? compare.root : focus?.root || lineRoot;
   const direct = root && byId.has(root) ? ancestorsOf(root, new Set([root])) : new Set();
   const chain = relation?.filtered ? relation : null;
+  syncParentAlignmentButton(!!chain);
   const key = chain ? 'relation-chain:' + JSON.stringify([chain.nodes, chain.steps, people.map(p => [p.id, p.spouseIds])])
-    : 'line-v2:' + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
+    : (parentAligned ? 'line-aligned-v1:' : 'line-v2:') + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
   if (key !== layoutKey) {
-    setBaseLayout(chain ? computeRelationLayout(chain) : cachedLayout(key) || computeLayout(direct));
+    setBaseLayout(chain ? computeRelationLayout(chain) : cachedLayout(key) || computeLayout(direct, parentAligned));
     layoutKey = key;
-    if (!chain) requestDeepLayout(key, direct);
+    if (!chain) requestDeepLayout(key, direct, parentAligned);
   }
   else if (shownFlip !== flipped) setBaseLayout(baseLayout);
   linksEl.setAttribute('width', layout.width);
@@ -1234,6 +1322,30 @@ flipBtn.onclick = () => {
   syncFlipBtn();
   render();
   if (relation?.filtered) fitNodes(relation.nodes); else fit();
+};
+
+// Режим зберігається в браузері; ланцюжок зв'язку має власне компонування.
+function syncParentAlignmentButton(chain = !!relation?.filtered) {
+  const btn = $('#alignParentsBtn');
+  btn.disabled = chain;
+  btn.classList.toggle('active', parentAligned);
+  btn.setAttribute('aria-pressed', String(parentAligned));
+  btn.title = chain ? 'Недоступно в режимі лише ланцюжка' : parentAligned
+    ? 'Повернути звичайне компонування' : 'Вирівняти батьків над групами їхніх дітей';
+}
+syncParentAlignmentButton();
+$('#alignParentsBtn').onclick = () => {
+  if (relation?.filtered) return;
+  parentAligned = !parentAligned;
+  storage.set('rodovid.parentAligned', parentAligned ? '1' : '0');
+  if (parentAligned) {
+    flipped = false;
+    storage.set('rodovid.flipped', '0');
+    syncFlipBtn();
+  }
+  syncParentAlignmentButton();
+  render();
+  fit();
 };
 
 /* ---------------- details panel ---------------- */
