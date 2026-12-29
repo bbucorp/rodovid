@@ -526,3 +526,20 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
   .topbar #addPerson { width:36px; font-size:0; }
   .topbar #addPerson::before { content:"+"; font-size:20px; }
 }
+
+.align-parents-btn { height:36px; font-size:14px; padding:0 10px; }
+.align-parents-btn.active { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+.align-parents-btn:disabled { opacity:.45; cursor:default; }
+.align-short { display:none; }
+@media(max-width:700px) {
+  .align-long { display:none; }
+  .align-short { display:inline; }
+  .family-controls select { max-width:min(48vw,210px); }
+  .align-parents-btn { padding-inline:7px; white-space:nowrap; }
+  .family-controls { gap:5px; }
+  #treeCount { font-size:12px; }
+}
+@media(max-width:500px) {
+  .family-controls select { flex:1 1 auto; min-width:0; max-width:48vw; }
+  .align-parents-btn, #treeCount { flex:none; }
+}
