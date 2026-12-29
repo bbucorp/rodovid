@@ -794,6 +794,10 @@ function setBaseLayout(L) { baseLayout = L; layout = flipped ? mirrorLayout(L) :
 // Вибір зберігається лише в цьому браузері. Порожній рядок вимикає акцент.
 const lineKey = 'rodovid.lineRoot';
 let lineRoot = null;
+// На сайті за замовчуванням — кровні родичі та їхні партнери, без родичів партнерів.
+// Експортовані HTML/PDF відкриваються повністю, як і раніше.
+let familyMode = STATIC ? 'all' : 'blood-spouses';
+let familyRoot = null;
 function chooseRoot() {
   const saved = storage.get(lineKey);
   if (PRINT || saved === '') return null;
@@ -814,6 +818,7 @@ function pinLine(id) {
   selectedId = null;
   $('#panel').hidden = true;
   lineRoot = id;
+  if (id) { familyRoot = id; storage.set('rodovid.familyRoot', id); }
   storage.set(lineKey, id || '');
   render();
   if (id) {
@@ -874,42 +879,127 @@ async function setPersonReview(p, action, button) {
   } finally { button.disabled=false; }
 }
 
+/* ---------------- фільтр кровної спорідненості ---------------- */
+function bloodRelativeIds(rows, root, withSpouses = false) {
+  const index = new Map(rows.map(p => [p.id, p]));
+  if (!index.has(root)) return new Set(index.keys());
+  // Спочатку вгору лише по батьках, потім вниз по нащадках усіх цих предків.
+  // Не йдемо вгору від кузенів, їхніх партнерів чи інших нащадків.
+  const ancestors = comparisonAncestors(index, root);
+  const children = new Map();
+  for (const p of rows) for (const id of [p.fatherId, p.motherId]) {
+    if (!index.has(id)) continue;
+    if (!children.has(id)) children.set(id, []);
+    children.get(id).push(p.id);
+  }
+  const blood = new Set(), queue = [...ancestors];
+  for (let i=0; i<queue.length; i++) {
+    const id = queue[i];
+    if (blood.has(id)) continue;
+    blood.add(id);
+    queue.push(...(children.get(id) || []));
+  }
+  if (!withSpouses) return blood;
+  // Лише один крок до подружжя/спільного з кровним родичем батька чи матері.
+  // Додані партнери не стають початком нового обходу.
+  const visible = new Set(blood);
+  for (const p of rows) {
+    for (const id of p.spouseIds || []) {
+      if (!index.has(id)) continue;
+      if (blood.has(p.id)) visible.add(id);
+      if (blood.has(id)) visible.add(p.id);
+    }
+    if (index.has(p.fatherId) && index.has(p.motherId)) {
+      if (blood.has(p.fatherId)) visible.add(p.motherId);
+      if (blood.has(p.motherId)) visible.add(p.fatherId);
+    }
+  }
+  return visible;
+}
+
+function activeFamilyRoot() {
+  return compare?.root || focus?.root || (byId.has(familyRoot) ? familyRoot : lineRoot) || comparisonRoot(people, null);
+}
+
+function familyScope() {
+  return familyMode === 'all' || PRINT ? new Set(people.map(p=>p.id))
+    : bloodRelativeIds(people, activeFamilyRoot(), familyMode === 'blood-spouses');
+}
+
+// Сфера спорідненості перетинається з фільтром версій і деревом предків.
+function baseVisibleIds() {
+  const scope = familyScope();
+  const base = compare ? comparisonVisibleIds(compare.people, compare.root, compare.filter)
+    : focus ? focus.visible : scope;
+  return new Set([...base].filter(id => scope.has(id) && byId.has(id)));
+}
+
+function syncVisibleStats(visible, chainView) {
+  $('#treeCount').textContent = `${visible.size} / ${people.length}`;
+  $('#treeCount').setAttribute('aria-label', `Показано ${visible.size} із ${people.length} людей`);
+  $('#familyMode').value = familyMode;
+  const root = byId.get(activeFamilyRoot());
+  $('#familyMode').title = (root ? 'Від: ' + fullName(root) + '. ' : '') + (chainView ? 'Тимчасово показано зв’язок' : 'Фільтр спорідненості');
+  if (compare) {
+    $('#compareCount').hidden = chainView || compare.filter === 'all';
+    $('#compareCount').textContent = `Показано ${visible.size} із ${people.length}`;
+  }
+}
+
+function setFamilyMode(mode) {
+  if (!['all','blood','blood-spouses'].includes(mode)) return;
+  familyMode = mode;
+  if (relation && !selectedId) $('#panel').hidden = true;
+  clearRelation(false);
+  if (compare) syncComparisonFilter();
+  const visible = baseVisibleIds();
+  if (selectedId && !visible.has(selectedId)) {
+    selectedId = null;
+    $('#panel').hidden = true;
+  }
+  if (compare && !$('#panel').hidden && !selectedId) showCompareSummary();
+  else { render(); if (selectedId) renderPanel(); }
+  fit();
+}
+$('#familyMode').onchange = e => setFamilyMode(e.target.value);
+
+// Явний перехід із пошуку чи списку родичів дозволяє переглянути приховану людину.
+function revealInFamily(id) {
+  if (familyMode === 'all' || familyScope().has(id) || relation?.nodes.includes(id)) return;
+  familyMode = 'all';
+  if (compare) syncComparisonFilter();
+  toast('Фільтр спорідненості вимкнено для переходу до прихованої людини');
+}
+
 /* ---------------- render ---------------- */
 function render() {
   reviewIndex=Review.childrenIndex(people);
   reviewStates=new Map();
   // Перевіряємо на повному дереві: під час завантаження версії хтось міг зникнути.
-  if (relation?.filtered && relation.nodes.some(id => !byId.has(id))) clearRelation(false);
+  if (relation && relation.nodes.some(id => !byId.has(id))) clearRelation(false);
+  if (focus && !byId.has(focus.root)) { focus = null; document.documentElement.classList.remove('focusing'); }
   if (pickFrom && !byId.has(pickFrom)) clearRelation(false);
   const chainView = !!(relation?.filtered || (pickFrom && pickFiltered));
   $('#focusBar').hidden = !focus || chainView;
-  if (compare) $('#compareCount').hidden = chainView || compare.filter === 'all';
-  if (relation?.filtered) {
-    const visible = new Set(relation.nodes), P = people, B = byId;
-    people = P.filter(p => visible.has(p.id));
-    byId = new Map(people.map(p => [p.id, p]));
-    try { return renderTree(null); } finally { people = P; byId = B; }
-  }
-  // Під час вибору другої людини доступне все дерево, попередній фільтр зберігається.
-  if (pickFrom && pickFiltered) return renderTree(null);
-  if (compare && compare.filter !== 'all') {
-    const visible = comparisonVisibleIds(compare.people, compare.root, compare.filter);
-    const P = people, B = byId;
-    people = P.filter((p) => visible.has(p.id));
-    byId = new Map(people.map((p) => [p.id, p]));
-    try { return renderTree(null); } finally { people = P; byId = B; }
-  }
-  if (!focus) return renderTree(null);
-  // Кількість прихованих родичів рахуємо на повних даних, а малюємо лише видимих.
-  const hidden = new Map([...focus.visible].filter((id) => byId.has(id)).map((id) => [id, hiddenRelatives(id).length]));
+  // Явно запитаний зв’язок має пріоритет над глобальним фільтром.
+  const visible = relation?.filtered ? new Set(relation.nodes)
+    : pickFrom && pickFiltered ? new Set(people.map(p => p.id)) : baseVisibleIds();
+  // Звичайне підсвічування також не повинно обривати шлях через приховану людину.
+  if (relation && !relation.filtered) for (const id of relation.nodes) if (byId.has(id)) visible.add(id);
+  if (pickFrom && byId.has(pickFrom)) visible.add(pickFrom);
+  syncVisibleStats(visible, chainView);
+  if (focus && !chainView) $('#focusText').innerHTML = `Дерево предків: <b>${esc(shortName(byId.get(focus.root)))}</b> · ${visible.size} із ${people.length}`;
+  if (visible.size === people.length && !focus) return renderTree(null);
+  const allowed = focus && !chainView ? familyScope() : null;
+  const hidden = allowed ? new Map([...visible].map(id => [id, hiddenRelatives(id).filter(x => allowed.has(x)).length])) : null;
   const P = people, B = byId;
-  people = P.filter((p) => focus.visible.has(p.id));
-  byId = new Map(people.map((p) => [p.id, p]));
-  try { renderTree(hidden); } finally { people = P; byId = B; }
+  people = P.filter(p => visible.has(p.id));
+  byId = new Map(people.map(p => [p.id, p]));
+  try { return renderTree(hidden); } finally { people = P; byId = B; }
 }
 
 function renderTree(hidden) {
-  $('#empty').hidden = people.length > 0;
+  $('#empty').hidden = people.length > 0 || !!compare;
   const root = compare && compare.filter !== 'all' ? compare.root : focus?.root || lineRoot;
   const direct = root && byId.has(root) ? ancestorsOf(root, new Set([root])) : new Set();
   const chain = relation?.filtered ? relation : null;
@@ -1033,6 +1123,7 @@ async function load() {
     reviewVersion = d.version || null;
     byId = new Map(people.map((p) => [p.id, p]));
     lineRoot = chooseRoot();
+    if (!compare) familyRoot = lineRoot || comparisonRoot(people, storage.get('rodovid.familyRoot') || familyRoot);
     if (pendingRestoredFocus && !compare) {
       const old = pendingRestoredFocus;
       pendingRestoredFocus = null;
@@ -1159,6 +1250,7 @@ function select(id) {
   }
   // Картки ланцюжка відкриваються без зміни попередніх фільтрів дерева.
   if (!relation?.filtered) {
+    revealInFamily(id);
     revealInComparison([id]);
     if (focus && !focus.visible.has(id)) revealInFocus(id);
   }
@@ -2165,10 +2257,10 @@ function comparisonRoot(rows, preferred) {
 function syncComparisonFilter() {
   const filtered = compare.filter !== 'all';
   $('#compareFilter').value = compare.filter;
-  $('#compareRootField').hidden = !filtered;
+  $('#compareRootField').hidden = !filtered && familyMode === 'all';
   $('#compareRoot').value = compare.root;
   $('#compareCount').hidden = !filtered;
-  $('#compareCount').textContent = `Показано ${comparisonVisibleIds(compare.people, compare.root, compare.filter).size} із ${compare.people.length}`;
+  $('#compareCount').textContent = ''; // фактичний лічильник встановлює render після перетину фільтрів
   updateCompareBarHeight();
 }
 
@@ -2178,7 +2270,7 @@ function setComparisonFilter(mode, root = compare?.root) {
   compare.root = root;
   clearRelation(false);
   syncComparisonFilter();
-  const visible = comparisonVisibleIds(compare.people, root, mode);
+  const visible = baseVisibleIds();
   if (selectedId && !visible.has(selectedId)) selectedId = null;
   if (!$('#panel').hidden && !selectedId) showCompareSummary();
   else { render(); if (selectedId) renderPanel(); }
@@ -2199,7 +2291,7 @@ async function startCompare(a, b) {
   try {
     toast('Порівнюємо…');
     const [A, B] = await Promise.all([a, b].map((id) => api('GET', `/api/versions/${encodeURIComponent(id)}/people`)));
-    const preferred = focus?.root || compare?.root || lineRoot || storage.get(lineKey);
+    const preferred = focus?.root || compare?.root || familyRoot || lineRoot || storage.get(lineKey);
     const previousFocus = compare ? compare.previousFocus : focus;
     const diff = diffTrees(A.people, B.people);
     const root = comparisonRoot(diff.people, preferred);
@@ -2244,7 +2336,7 @@ function showCompareSummary() {
   if (!compare) return;
   selectedId = null;
   render();
-  const visible = comparisonVisibleIds(compare.people, compare.root, compare.filter);
+  const visible = baseVisibleIds();
   const group = (title, kind) => {
     const list = compare.people.filter((p) => p._diff === kind && visible.has(p.id)).sort((x, y) => fullName(x).localeCompare(fullName(y), 'uk'));
     if (!list.length) return '';
@@ -2562,7 +2654,7 @@ function hiddenRelatives(id) {
 
 function updateFocusBar() {
   if (!focus) return;
-  const shown = [...focus.visible].filter((id) => byId.has(id)).length;
+  const shown = baseVisibleIds().size;
   $('#focusText').innerHTML = `Дерево предків: <b>${esc(shortName(byId.get(focus.root)))}</b> · ${shown} із ${people.length}`;
 }
 
@@ -2600,7 +2692,8 @@ function collapseFocus() {
 // «+» на картці: показати приховані батьків, подружжя й дітей цієї людини.
 function expandFocus(id) {
   if (!focus || !byId.has(id)) return;
-  hiddenRelatives(id).forEach((x) => focus.visible.add(x));
+  const allowed = familyScope();
+  hiddenRelatives(id).filter(x=>allowed.has(x)).forEach((x) => focus.visible.add(x));
   render();
   updateFocusBar();
   centerOn(id);

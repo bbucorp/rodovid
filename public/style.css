@@ -503,3 +503,26 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
   .relation-bar { width: max-content; max-width: calc(100vw - 24px); flex-wrap: wrap; border-radius: 16px; padding: 8px 12px; gap: 6px; }
   #relationText { flex: 1 1 100%; overflow-wrap: anywhere; }
 }
+
+/* Сфера спорідненості та кількість фактично намальованих карток. */
+.family-controls { display:flex; flex:none; align-items:center; gap:8px; }
+.family-controls select { width:auto; max-width:210px; height:36px; min-height:36px; padding:4px 30px 4px 10px; font-size:14px; background-position:calc(100% - 16px) 15px,calc(100% - 11px) 15px; }
+#treeCount { white-space:nowrap; font-size:14px; font-weight:650; color:var(--accent); font-variant-numeric:tabular-nums; }
+.topbar .search { min-width:0; }
+.version-btn { max-width: min(220px, 25vw); min-width:0; overflow:hidden; }
+#versionName { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media(max-width:1000px) {
+  :root { --top:calc(102px + env(safe-area-inset-top)); }
+  .topbar { flex-wrap:wrap; align-content:center; gap:6px 8px; padding-inline:10px; }
+  .topbar .family-controls { order:3; flex-basis:100%; justify-content:space-between; }
+  .topbar .search { flex:1 1 80px; }
+  .topbar .actions { flex:none; gap:4px; }
+  .topbar .version-btn { max-width:20vw; padding-inline:6px; }
+  .topbar .icon-btn { width:34px; height:36px; }
+  .topbar #addPerson { max-width:90px; padding-inline:6px; }
+}
+@media(max-width:500px) {
+  .topbar .search { flex-basis:60px; }
+  .topbar #addPerson { width:36px; font-size:0; }
+  .topbar #addPerson::before { content:"+"; font-size:20px; }
+}
