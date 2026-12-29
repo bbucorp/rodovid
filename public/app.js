@@ -109,7 +109,7 @@ function computeLayout(direct = new Set(), aligned = false) {
       coparents.get(a).add(b);
     }
   }
-  const isSpouse = (a, b) => spousesOf(byId.get(a)).includes(b);
+  const isSpouse = (a, b) => spousesOf(byId.get(a)).includes(b) || spousesOf(byId.get(b)).includes(a);
   const partners = (id) => [...new Set([...spousesOf(byId.get(id)), ...(coparents.get(id) || [])])];
 
   // 1. Покоління за точними зв'язками: дитина рівно на рівень нижче батьків, пари — на одному рівні.
@@ -207,7 +207,8 @@ function computeLayout(direct = new Set(), aligned = false) {
   for (const u of units) u.clan = find(u.sib.split('|')[0]);
 
   const offset = (id) => { const u = unitOf.get(id); return u.members.indexOf(id) * (CW + COUPLE_GAP) + CW / 2 - u.w / 2; };
-  const cx = (id) => unitOf.get(id).x + offset(id);
+  let alignedCenters = null;
+  const cx = (id) => alignedCenters ? alignedCenters.get(id) : unitOf.get(id).x + offset(id);
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
   const parentX = (id) => { const ps = parentsOf(byId.get(id)); return ps.length ? mean(ps.map(cx)) : null; };
 
@@ -665,89 +666,117 @@ function computeLayout(direct = new Set(), aligned = false) {
     }    evaluate();
   }
 
-  // Альтернативна розкладка: середина батьків над серединою групи їхніх дітей.
-  // Рівності геометрично несумісні для деяких переплетених родин. Мінімізуємо
-  // залишковий зсув, зберігаючи порядок блоків і тверді обмеження відстані.
+  // У вертикальному режимі шлюб не є жорстким блоком фіксованої ширини:
+  // кожна картка має власну координату, а подружжя може розходитись, щоб
+  // звільнити місце для обох гілок предків.
   let alignmentError = null;
   if (aligned) {
-    const equations = [];
-    for (const {parents, children} of groups.values()) {
-      const ordered = [...children].sort((a,b) => cx(a)-cx(b));
-      const endpoints = [ordered[0], ordered[ordered.length-1]];
-      const coeff = new Map();
-      let constant = 0;
-      const add = (id, weight) => {
-        const i = unitOf.get(id).key;
-        coeff.set(i, (coeff.get(i) || 0) + weight);
-        constant += weight * offset(id);
-      };
-      parents.forEach(id => add(id, 1/parents.length));
-      endpoints.forEach(id => add(id, -0.5));
-      const terms = [...coeff].filter(([,a]) => Math.abs(a)>1e-9);
-      equations.push({terms, constant});
+    // Для дерева предків без повторного входження однієї людини в різні гілки
+    // будуємо точну геометрію знизу вгору. Кожна батьківська гілка має власну
+    // смугу; дитина стоїть точно посередині батьків (або під єдиним батьком).
+    const simple = tree.every(p => (kids.get(p.id)||[]).length <= 1 &&
+      partners(p.id).every(id => coparents.get(p.id)?.has(id)));
+    const exact = new Map(), seen = new Set();
+    let valid = simple;
+    function ancestorBranch(id) {
+      if (seen.has(id)) { valid=false; return {width:CW, center:CW/2, points:new Map()}; }
+      seen.add(id);
+      const ps = parentsOf(byId.get(id)).sort((a,b)=>cx(a)-cx(b));
+      const branches = ps.map(ancestorBranch);
+      const points = new Map();
+      let width=0, centers=[];
+      for (const branch of branches) {
+        centers.push(width+branch.center);
+        for (const [p,x] of branch.points) points.set(p,width+x);
+        width+=branch.width+UNIT_GAP;
+      }
+      width=branches.length ? width-UNIT_GAP : CW;
+      const center=centers.length ? mean(centers) : CW/2;
+      points.set(id,center);
+      return {width,center,points};
+    }
+    if (simple) {
+      let left=0;
+      const roots=tree.filter(p=>!kids.get(p.id)?.length).sort((a,b)=>cx(a.id)-cx(b.id));
+      for (const root of roots) {
+        const branch=ancestorBranch(root.id);
+        for (const [id,x] of branch.points) exact.set(id,left+x);
+        left+=branch.width+UNIT_GAP;
+      }
+      if (valid && exact.size===tree.length) alignedCenters=exact;
     }
 
-    // Проєкція кожного покоління на допустимі неперекривні позиції (PAVA).
-    const constraints = rows.filter(Boolean).map(row => {
-      const shifts = [0];
-      for (let i=1;i<row.length;i++) shifts[i] = shifts[i-1] +
-        (row[i-1].w + row[i].w)/2 + (row[i-1].sib === row[i].sib ? SIB_GAP : UNIT_GAP);
-      return {ids:row.map(u=>u.key), shifts};
-    });
-    function project(values) {
-      for (const {ids,shifts} of constraints) {
-        const blocks = [];
-        for (let i=0;i<ids.length;i++) {
-          blocks.push({from:i,to:i,sum:values[ids[i]]-shifts[i],n:1});
-          while (blocks.length > 1) {
-            const b=blocks[blocks.length-1], a=blocks[blocks.length-2];
-            if (a.sum/a.n <= b.sum/b.n) break;
-            blocks.pop(); a.to=b.to; a.sum+=b.sum; a.n+=b.n;
-          }
+    if (!alignedCenters) {
+      // Для загального графа — незалежні X для всіх карток. На відміну від
+      // фіксованих пар, відстань між чоловіком та дружиною не обмежена зверху.
+      const ids=tree.map(p=>p.id), index=new Map(ids.map((id,i)=>[id,i]));
+      const equations=[];
+      for (const {parents,children} of groups.values()) {
+        const ordered=[...children].sort((a,b)=>cx(a)-cx(b));
+        const coeff=new Map();
+        const add=(id,w)=>{const i=index.get(id);coeff.set(i,(coeff.get(i)||0)+w);};
+        parents.forEach(id=>add(id,1/parents.length));
+        add(ordered[0],-0.5);add(ordered[ordered.length-1],-0.5);
+        equations.push({terms:[...coeff].filter(([,a])=>Math.abs(a)>1e-9),
+          weight:children.some(id=>direct.has(id))?4:1});
+      }
+      const constraints=rows.filter(Boolean).map(row=>{
+        const members=row.flatMap(u=>u.members), shifts=[0];
+        for(let i=1;i<members.length;i++){
+          const a=unitOf.get(members[i-1]),b=unitOf.get(members[i]);
+          shifts[i]=shifts[i-1]+CW+(a===b?COUPLE_GAP:a.sib===b.sib?SIB_GAP:UNIT_GAP);
         }
-        for (const b of blocks) for (let i=b.from;i<=b.to;i++)
-          values[ids[i]]=b.sum/b.n+shifts[i];
+        return {ids:members.map(id=>index.get(id)),shifts};
+      });
+      function project(values) {
+        for(const {ids,shifts} of constraints){
+          const blocks=[];
+          for(let i=0;i<ids.length;i++){
+            blocks.push({from:i,to:i,sum:values[ids[i]]-shifts[i],n:1});
+            while(blocks.length>1){
+              const b=blocks[blocks.length-1],a=blocks[blocks.length-2];
+              if(a.sum/a.n<=b.sum/b.n)break;
+              blocks.pop();a.to=b.to;a.sum+=b.sum;a.n+=b.n;
+            }
+          }
+          for(const b of blocks)for(let i=b.from;i<=b.to;i++)values[ids[i]]=b.sum/b.n+shifts[i];
+        }
+        return values;
       }
-      return values;
-    }
-    const loss = values => {
-      let result=0;
-      for (const {terms,constant} of equations) {
-        let r=constant;
-        for (const [i,a] of terms) r+=a*values[i];
-        result+=r*r;
+      const residual=(values,terms)=>terms.reduce((v,[i,a])=>v+a*values[i],0);
+      const loss=values=>equations.reduce((sum,{terms,weight})=>sum+weight*residual(values,terms)**2,0);
+      const rowSums=ids.map(()=>0);
+      for(const {terms,weight} of equations){
+        const sum=terms.reduce((v,[,a])=>v+Math.abs(a),0);
+        for(const [i,a] of terms)rowSums[i]+=weight*Math.abs(a)*sum;
       }
-      return result;
-    };
-    // Верхня межа норми AᵀA гарантує стабільний крок градієнта.
-    const rowSums=units.map(()=>0);
-    for (const {terms} of equations) {
-      const sum=terms.reduce((v,[,a])=>v+Math.abs(a),0);
-      for (const [i,a] of terms) rowSums[i]+=Math.abs(a)*sum;
-    }
-    const step=1/Math.max(1,...rowSums);
-    let x=project(units.map(u=>u.x)), z=[...x], t=1, best=[...x], bestLoss=loss(x);
-    // Прискорений проєктований градієнт: точне центрування де можливе.
-    for (let k=0;k<600 && bestLoss>1e-6;k++) {
-      const gradient=units.map(()=>0);
-      for (const {terms,constant} of equations) {
-        let r=constant;
-        for (const [i,a] of terms) r+=a*z[i];
-        for (const [i,a] of terms) gradient[i]+=a*r;
+      const step=1/Math.max(1,...rowSums);
+      let x=project(ids.map(cx)),z=[...x],t=1,best=[...x],bestLoss=loss(x);
+      const limit=Math.min(1800,Math.max(600,Math.floor(400000/Math.max(1,ids.length))));
+      for(let k=0;k<limit&&bestLoss>1e-8;k++){
+        const gradient=ids.map(()=>0);
+        for(const {terms,weight} of equations){
+          const r=residual(z,terms);
+          for(const [i,a] of terms)gradient[i]+=weight*a*r;
+        }
+        const next=project(z.map((v,i)=>v-step*gradient[i])),e=loss(next);
+        if(e<bestLoss){bestLoss=e;best=[...next];}
+        const nextT=(1+Math.sqrt(1+4*t*t))/2;
+        z=next.map((v,i)=>v+(t-1)/nextT*(v-x[i]));
+        x=next;t=nextT;
       }
-      const next=project(z.map((v,i)=>v-step*gradient[i]));
-      const e=loss(next);
-      if (e<bestLoss) { bestLoss=e; best=[...next]; }
-      const nextT=(1+Math.sqrt(1+4*t*t))/2;
-      z=next.map((v,i)=>v+(t-1)/nextT*(v-x[i]));
-      x=next; t=nextT;
+      alignedCenters=new Map(ids.map((id,i)=>[id,best[i]]));
     }
-    units.forEach((u,i)=>u.x=best[i]);
-    alignmentError=Math.sqrt(bestLoss/Math.max(1,equations.length));
+    // Порядок подружжя має збігатися з фактичними координатами кінців лінії.
+    for(const u of units)u.members.sort((a,b)=>cx(a)-cx(b));
+    alignmentError=Math.sqrt([...groups.values()].reduce((sum,{parents,children})=>{
+      const xs=children.map(cx);
+      return sum+(mean(parents.map(cx))-(Math.min(...xs)+Math.max(...xs))/2)**2;
+    },0)/Math.max(1,groups.size));
   }
 
   const pos = new Map();
-  const minX = units.length ? Math.min(...units.map((u) => u.x - u.w / 2)) : 0;
+  const minX = tree.length ? Math.min(...tree.map(p=>cx(p.id)-CW/2)) : 0;
   let maxX = 0, maxY = 0;
   for (const p of tree) {
     const x = cx(p.id) - CW / 2 - minX + PAD;
@@ -1092,7 +1121,7 @@ function renderTree(hidden) {
   const chain = relation?.filtered ? relation : null;
   syncParentAlignmentButton(!!chain);
   const key = chain ? 'relation-chain:' + JSON.stringify([chain.nodes, chain.steps, people.map(p => [p.id, p.spouseIds])])
-    : (parentAligned ? 'line-aligned-v1:' : 'line-v2:') + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
+    : (parentAligned ? 'line-aligned-v3:' : 'line-v3:') + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
   if (key !== layoutKey) {
     setBaseLayout(chain ? computeRelationLayout(chain) : cachedLayout(key) || computeLayout(direct, parentAligned));
     layoutKey = key;
@@ -1119,7 +1148,13 @@ function renderTree(hidden) {
   document.documentElement.classList.toggle('relating', !!relation);
   linksEl.innerHTML = tagged
     .map(({ p, rel, main }) => `<path d="${p.d}" class="${p.cls || ''}${rel ? ' rel' : main ? ' direct' : selectedId && !relation && p.ids.includes(selectedId) ? ' hl' : ''}"/>`)
-    .join('') + layout.labels.map((l) => `<text x="${l.x}" y="${l.y}">${esc(l.text)}</text>`).join('');
+    .join('') + tagged.filter(({p})=>p.cls==='spouse').map(({p,rel})=>{
+      const [a,b]=p.ids.map(id=>layout.pos.get(id));
+      if(!a||!b)return '';
+      // Центр проміжку між картками, навіть коли шлюбна лінія розтягнута.
+      const x=(a.x+b.x+CW)/2, y=(a.y+b.y+CH)/2;
+      return `<text class="spouse-heart${rel?' rel':''}" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" role="img" aria-label="Подружжя">♥</text>`;
+    }).join('') + layout.labels.map((l) => `<text x="${l.x}" y="${l.y}">${esc(l.text)}</text>`).join('');
   cardsEl.innerHTML = people.map((p) => {
     const { x, y } = layout.pos.get(p.id);
     const cls = ['card', p.gender, p.deathDate ? 'deceased' : '', p.id === selectedId ? 'selected' : '', p._diff ? 'diff-' + p._diff : '',
