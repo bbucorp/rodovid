@@ -752,7 +752,57 @@ p.is-hypothesis { border-left: 3px dashed #a993cf; padding-left: 12px; }
 }
 
 /* ---------- Пошук: клавіатура ---------- */
-.search-results button[aria-selected="true"] { background: var(--ds-accent-soft); }@media (max-width: 700px) {
+.search-results button[aria-selected="true"] { background: var(--ds-accent-soft); }
+@media (max-width: 700px) {
   .focus-bar { flex-wrap: wrap; border-radius: var(--ds-radius-lg); gap: 6px; padding: 8px 10px 8px 14px; }
   #focusText { flex: 1 1 100%; overflow-wrap: anywhere; }
 }
+
+/* ---------- UI-1: навігація по графу ---------- */
+/* Смуги поколінь: ряди однакової висоти легко простежити горизонтально. */
+#links rect.gen-band { fill: transparent; stroke: none; }
+#links rect.gen-band.odd { fill: var(--ds-surface-sunken); opacity: .45; }
+#links rect.gen-band.own { fill: var(--ds-accent-soft); opacity: .55; }
+
+/* Липка шкала поколінь ліворуч: підпис відносно початку прямої лінії та роки народження ряду. */
+.gen-rail { position: absolute; left: 0; top: 0; width: 0; height: 100%; pointer-events: none; z-index: 2; }
+.gen-tag { position: absolute; left: var(--ds-space-2); top: 0; display: flex; align-items: baseline; gap: 6px; width: max-content; max-width: min(260px, 60vw);
+  padding: 3px 10px; border-radius: var(--ds-radius-pill); background: rgba(247,246,243,.9); border: 1px solid var(--ds-border);
+  box-shadow: var(--ds-shadow-sm); color: var(--ds-text); font-size: var(--ds-text-xs); line-height: 1.25; will-change: transform; }
+.gen-tag b { font-weight: var(--ds-weight-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gen-tag small { color: var(--ds-text-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gen-tag.own { background: var(--ds-accent-soft); border-color: var(--ds-lineage); color: var(--ds-accent-strong); }
+.gen-rail.animating .gen-tag { transition: transform .35s ease; }
+
+/* Мінікарта всього дерева з рамкою видимої області. */
+.minimap { position: absolute; top: var(--ds-space-3); right: var(--ds-space-3); z-index: var(--ds-z-canvas-ui);
+  width: 240px; height: 64px; border-radius: var(--ds-radius-md); background: rgba(255,255,255,.92);
+  border: 1px solid var(--ds-border-strong); box-shadow: var(--ds-shadow-sm); cursor: crosshair; touch-action: none;
+  --mm-card: var(--ds-border-strong); --mm-direct: var(--ds-lineage); --mm-mark: var(--ds-selected); --mm-frame: var(--ds-accent); }
+.comparing .minimap { top: calc(var(--compare-bar-height, 0px) + var(--ds-space-5)); }
+
+/* Ланцюжок від вибраної людини до початку прямої лінії. */
+#links path.kin { stroke: var(--ds-selected); stroke-width: max(3.5px, var(--direct-width, 4px)); stroke-dasharray: none; }
+#links path.kin.direct { stroke: var(--ds-selected); }
+.card.kin { outline: 2px dashed var(--ds-selected); outline-offset: 3px; }
+
+/* Шлюб, коли між партнерами стоїть інша картка: сердечко на дужці менше. */
+#links text.spouse-heart.detour { font-size: 17px; }
+
+/* Дальній масштаб: текст уже не читається — лише кольорові плитки (у рази швидше малювання). */
+#viewport.lod-far .card { box-shadow: none; transition: none; border-radius: var(--ds-radius-md);
+  background: var(--ds-neutral-soft); border: 3px solid var(--ds-border-strong); }
+#viewport.lod-far .card > * { display: none; }
+#viewport.lod-far .card.M { background: var(--ds-male-soft); border-color: var(--ds-male); }
+#viewport.lod-far .card.F { background: var(--ds-female-soft); border-color: var(--ds-female); }
+#viewport.lod-far .card.direct { background: var(--ds-accent-soft); border: 8px solid var(--ds-lineage); }
+#viewport.lod-far .card.origin { background: var(--ds-accent-strong); border-color: var(--ds-accent-strong); }
+#viewport.lod-far .card.kin, #viewport.lod-far .card.selected { outline-width: 10px; outline-offset: 6px; }
+#viewport.lod-far .card.on-path, #viewport.lod-far .card.rel-end { border: 8px solid var(--ds-accent); }
+
+@media (max-width: 700px) {
+  .minimap { width: min(150px, 40vw); height: 44px; top: var(--ds-space-2); right: var(--ds-space-2); }
+  .gen-tag { left: 4px; padding: 2px 8px; font-size: 11px; }
+  .gen-tag small { font-size: 10px; }
+}
+.print .gen-rail, .print .minimap { display: none !important; }
