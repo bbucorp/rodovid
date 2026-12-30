@@ -16,6 +16,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
 };
@@ -136,6 +137,7 @@ function buildStaticHtml(people, date, extra = {}) {
   return read('index.html')
     .replace(/<script src="review\.js"><\/script>/, () => `<script>${safe(read('review.js'))}</script>`)
     .replace(/<script src="(config|cloud)\.js"><\/script>\s*/g, '')
+    .replace(/\s*<!-- map -->[\s\S]*?<!-- \/map -->/g, '')
     .replace(/<link rel="stylesheet" href="style.css">/, () => `<style>${safe(read('style.css'))}</style>`)
     .replace(/href="icon.svg"/g, () => `href="${icon}"`)
     .replace(/<title>[^<]*<\/title>/, () => `<title>Родовід · ${date}</title>`)

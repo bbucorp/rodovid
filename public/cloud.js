@@ -533,6 +533,7 @@
     return html
       .replace(/<script src="review\.js"><\/script>/, () => `<script>${safe(review)}</script>`)
       .replace(/<script src="(config|cloud)\.js"><\/script>\s*/g, '')
+      .replace(/\s*<!-- map -->[\s\S]*?<!-- \/map -->/g, '')
       .replace(/<link rel="stylesheet" href="style.css">/, () => `<style>${safe(css)}</style>`)
       .replace(/href="icon.svg"/g, () => `href="${icon}"`)
       .replace(/<title>[^<]*<\/title>/, () => `<title>Родовід · ${date}</title>`)

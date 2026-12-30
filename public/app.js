@@ -1561,6 +1561,7 @@ async function load() {
     if (selectedId && !byId.has(selectedId)) closePanel();
     render();
     if (selectedId) renderPanel();
+    window.RodovidMap?.refresh();
     if (firstLoad) {
       firstLoad = false;
       if (PRINT) preparePrint();
@@ -2198,6 +2199,7 @@ function renderPanel() {
     <div class="view-actions">
       ${!focus && !compare ? `<button class="btn wide" data-act="pin">${lineRoot === p.id ? 'Прибрати акцент' : 'Пряма лінія від цієї людини'}</button>` : ''}
       <button class="btn" data-act="focus">🌳 Дерево предків</button>
+      ${window.RodovidMap ? '<button class="btn" data-act="map">🗺️ Предки на карті</button>' : ''}
       <button class="btn" data-act="lineage">⬆ Виділити предків</button>
       <button class="btn" data-act="relate">🔗 Зв'язок з…</button>
       <button class="btn" data-act="relate-filter">🔗 Зв'язок + фільтр</button>
@@ -2307,6 +2309,7 @@ $('#panelBody').addEventListener('click', async (e) => {
   if (a === 'relate' || a === 'relate-filter') return startPick(p.id, a === 'relate-filter');
   if (a === 'pin') return pinLine(lineRoot === p.id ? null : p.id);
   if (a === 'focus') return startFocus(p.id);
+  if (a === 'map') return window.RodovidMap.showPerson(p.id);
   if (a === 'lineage') return showLineage(p.id);
   if (a === 'documents' || a === 'places') { openEditor(p); return $('#edit-'+a).scrollIntoView({block:'start'}); }
   if (a === 'edit') openEditor(p);

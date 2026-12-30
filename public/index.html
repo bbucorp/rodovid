@@ -11,6 +11,7 @@
   <link rel="apple-touch-icon" href="icon.svg">
   <title>Родовід</title>
   <link rel="stylesheet" href="style.css">
+  <!-- map --><link rel="stylesheet" href="map.css"><!-- /map -->
 </head>
 <body>
   <header class="topbar">
@@ -24,6 +25,7 @@
       </select>
       <button class="btn align-parents-btn" id="alignParentsBtn" type="button" aria-pressed="false" aria-label="Батьки над дітьми" title="Вирівняти батьків над групами їхніх дітей"><span class="align-long">Батьки над дітьми</span><span class="align-short">Батьки ↑</span></button>
       <span id="treeCount" role="status" aria-live="polite" title="Видимі люди / усі люди">0 / 0</span>
+      <!-- map --><button class="btn" id="mapBtn" type="button" title="Карта роду: хто, де й коли жив" aria-label="Карта роду">🗺️<span class="map-long"> Карта</span></button><!-- /map -->
     </div>
     <div class="search">
       <input id="search" type="search" placeholder="Пошук людини…" autocomplete="off" aria-label="Пошук людини" role="combobox" aria-autocomplete="list" aria-controls="searchResults" aria-expanded="false">
@@ -298,6 +300,7 @@
   <script src="review.js"></script>
   <script src="cloud.js"></script>
   <script src="app.js"></script>
+  <!-- map --><script src="places.js"></script><script src="map.js"></script><!-- /map -->
 </body>
 </html>
 
