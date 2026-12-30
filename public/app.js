@@ -1619,7 +1619,7 @@ function documentLine(p, line, number, total, candidate, shown) {
     ${note && note !== ref ? `<div class="record-label">${candidate ? 'Звідки взято посилання' : 'Що це доводить'}</div><p class="connection">${esc(note)}</p>` : ''}
     ${fields('Де в документі', d.locator)}
     ${scan && !repeated ? `<a class="scan-frame" href="${esc(source || scan)}" data-scan-view data-scan-full="${esc(image)}" data-scan-fragment="${esc(fragment)}" data-scan-crop="${esc(crop ? d.crop : '')}" data-scan-source="${esc(source || '')}" data-scan-caption="${esc([d.locator, d.translation || note].filter(Boolean).join('\n'))}">${scanMarkup(scan, fragment ? null : crop, 'Скан документа: ' + title)}<span>🔍 ${crop || fragment ? 'Збільшити фрагмент' : 'Збільшити скан'}</span></a>` : ''}
-    ${d.translation ? fields('Переклад рядка', d.translation) : '<p class="record-empty">Конкретний рядок і переклад ще не звірено.</p>'}
+    ${d.translation ? fields('Переклад рядка', d.translation) : `<p class="record-empty">${candidate && !note ? 'Посилання наведене в описі без пояснення. Який рядок стосується людини, ще не встановлено.' : 'Конкретний рядок і переклад ще не звірено.'}</p>`}
     ${d.transcription ? `<details class="verbatim"><summary>Текст оригіналу</summary><p class="record-text" dir="auto">${esc(d.transcription)}</p></details>` : ''}
     ${ref && title !== ref ? `<p class="record-reference">${esc(ref)}</p>` : ''}
     ${copies ? `<p class="record-reference">Однакових копій цього запису: ${copies} (показано один раз)</p>` : ''}

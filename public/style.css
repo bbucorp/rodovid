@@ -231,10 +231,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .avatar {
   width: 64px; height: 64px; border-radius: 50%; margin: 0 auto; object-fit: cover;
-  display: grid; place-items: center; background: #efece6; color: #8d877b; font-weight: 600; font-size: 22px;
+  display: grid; place-items: center; background: var(--ds-neutral-soft); color: var(--ds-neutral-ink); font-weight: 600; font-size: 22px;
 }
-.avatar.M { background: #e7edf4; color: var(--male); }
-.avatar.F { background: #f5e9ec; color: var(--female); }
+.avatar.M { background: var(--ds-male-soft); color: var(--ds-male-ink); }
+.avatar.F { background: var(--ds-female-soft); color: var(--ds-female-ink); }
 .avatar.xl { width: 112px; height: 112px; font-size: 38px; }
 .avatar.sm { width: 32px; height: 32px; font-size: 13px; margin: 0; flex: none; }
 
@@ -516,18 +516,17 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 
 /* Картка людини та архівні записи (UI-2). Токени --pc-* діють лише в картці та вікні скану. */
 .panel, .scan-dialog {
-  --pc-text: #1c2420; --pc-soft: #46554e; --pc-line: #dce3de; --pc-surface: #fff; --pc-tint: #f3f6f4;
-  --pc-accent: #1f5a47; --pc-warn: #6f4a0c; --pc-warn-bg: #fdf1d8; --pc-ok: #125a3c; --pc-ok-bg: #e5f4ea;
+  --pc-text: var(--ds-text); --pc-soft: var(--ds-text-muted); --pc-line: var(--ds-border-strong); --pc-surface: var(--ds-surface-raised); --pc-tint: var(--ds-surface-page);
+  --pc-accent: var(--ds-accent); --pc-warn: var(--ds-warning); --pc-warn-bg: var(--ds-warning-soft); --pc-ok: var(--ds-accent-strong); --pc-ok-bg: var(--ds-success-soft);
   --pc-guess: #5b3d8f; --pc-guess-bg: #f1ebfa; --pc-pad: 22px;
 }
 .panel { padding: var(--pc-pad); color: var(--pc-text); }
 #panelBody { overflow-wrap: anywhere; line-height: 1.55; }
 .panel .close { position: sticky; top: 0; display: grid; z-index: 5; flex: none; width: 44px; height: 44px; margin: 0 0 -44px auto; background: var(--pc-surface); border: 1px solid var(--pc-line); }
-.panel :is(button, a, summary, input):focus-visible, .scan-dialog :is(button, a):focus-visible { outline: 3px solid #b57824; outline-offset: 2px; }
-.panel .btn { min-height: 44px; height: auto; white-space: normal; line-height: 1.25; padding-block: 8px; border-color: #bfcac3; font-weight: 550; }
+.panel .btn { min-height: var(--ds-touch-min); height: auto; white-space: normal; line-height: 1.25; padding-block: 8px; border-color: #bfcac3; font-weight: var(--ds-weight-medium); }
 .panel .btn:hover:not(:disabled) { background: var(--pc-tint); }
 .panel .btn.primary { background: var(--pc-accent); border-color: var(--pc-accent); color: #fff; }
-.panel .btn.primary:hover:not(:disabled) { background: #17473a; }
+.panel .btn.primary:hover:not(:disabled) { background: var(--ds-accent-hover); }
 .panel .btn:disabled { cursor: default; background: #eceeec; border-color: #d5d9d6; color: #6b746f; }
 
 .p-head:has(.avatar) { display: flex; gap: 12px; align-items: center; text-align: left; position: sticky; top: calc(-1 * var(--pc-pad)); z-index: 4; height: calc(var(--pc-pad) + 80px); margin: calc(-1 * var(--pc-pad)) calc(-1 * var(--pc-pad)) 0; padding: var(--pc-pad) calc(var(--pc-pad) + 52px) 8px var(--pc-pad); background: var(--pc-surface); }
