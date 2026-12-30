@@ -300,13 +300,22 @@ function computeLayout(direct = new Set(), aligned = false) {
     const vs = (x, y1, y2, g) => V.push({ x, a: Math.min(y1, y2), b: Math.max(y1, y2), g });
     let gi = 0;
     for (const u of units) {
-      for (let i = 0; i < u.members.length - 1; i++) {
-        const a = u.members[i], b = u.members[i + 1];
+      let detours = 0;
+      for (let i = 0; i < u.members.length; i++) for (let j = i + 1; j < u.members.length; j++) {
+        const a = u.members[i], b = u.members[j];
         const spouse = isSpouse(a, b);
         if (!spouse && !(coparents.get(a) || new Set()).has(b)) continue;
-        const y = py(a) + CH / 2, x1 = px(a) + CW / 2, x2 = px(b) - CW / 2;
-        hs(y, x1, x2, 's' + gi++);
-        paths.push({ d: `M${x1} ${y}H${x2}`, cls: spouse ? 'spouse' : 'partner', ids: [a, b] });
+        const cls = spouse ? 'spouse' : 'partner';
+        if (j === i + 1) {
+          const y = py(a) + CH / 2, x1 = px(a) + CW / 2, x2 = px(b) - CW / 2;
+          hs(y, x1, x2, 's' + gi++);
+          paths.push({ d: `M${x1} ${y}H${x2}`, cls, ids: [a, b] });
+        } else {
+          // Між цими партнерами стоїть інша картка — дужка під рядом, зміщена від спусків до дітей.
+          const y0 = py(a) + CH, yb = y0 + 10 + 6 * detours++;
+          const x1 = px(a) + CW / 4, x2 = px(b) - CW / 4;
+          paths.push({ d: `M${x1} ${y0}V${yb}H${x2}V${y0}`, cls, ids: [a, b], heart: [(x1 + x2) / 2, yb] });
+        }
       }
     }
     // Шини різних сімей в одному проміжку — на різних висотах, щоб не зливались.
@@ -901,6 +910,7 @@ function mirrorLayout(L) {
   const paths = L.paths.map((p) => ({
     ...p,
     d: p.d.replace(/M(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => `M${x} ${fy(+y)}`).replace(/V(-?[\d.]+)/g, (_, y) => `V${fy(+y)}`),
+    ...(p.heart ? { heart: [p.heart[0], fy(p.heart[1])] } : {}),
   }));
   return { ...L, pos, paths };
 }
@@ -1120,10 +1130,10 @@ function renderTree(hidden) {
   const direct = root && byId.has(root) ? ancestorsOf(root, new Set([root])) : new Set();
   const chain = relation?.filtered ? relation : null;
   syncParentAlignmentButton(!!chain);
-  const key = chain ? 'relation-chain:' + JSON.stringify([chain.nodes, chain.steps, people.map(p => [p.id, p.spouseIds])])
-    : (parentAligned ? 'line-aligned-v3:' : 'line-v3:') + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
+  const key = chain ? 'relation-chain-v2:' + JSON.stringify([chain.nodes, chain.steps, people.map(p => [p.id, p.spouseIds])])
+    : (parentAligned ? 'line-aligned-v4:' : 'line-v4:') + JSON.stringify(root) + JSON.stringify(people.map((p) => [p.id, p.fatherId, p.motherId, p.spouseIds, p.gender, p.birthDate, p.firstName, p.lastName, p.patronymic]));
   if (key !== layoutKey) {
-    setBaseLayout(chain ? computeRelationLayout(chain) : cachedLayout(key) || computeLayout(direct, parentAligned));
+    setBaseLayout(chain ? computeRelationLayout(chain) : cachedLayout(key) || quickLayout(direct, parentAligned));
     layoutKey = key;
     if (!chain) requestDeepLayout(key, direct, parentAligned);
   }
@@ -1143,22 +1153,29 @@ function renderTree(hidden) {
   }
   const onLine = (p) => p.cls ? pairs.has(JSON.stringify([...p.ids].sort()))
     : p.children ? p.children.some((id) => direct.has(id)) : direct.has(p.child);
-  const tagged = layout.paths.map((p) => ({ p, rel: !!chain || (!!relation && isRelationPath(p)), main: !!accent && onLine(p) }));
-  tagged.sort((x, y) => x.rel - y.rel || x.main - y.main); // підсвічені лінії — поверх інших
+  // Ланцюжок від вибраної людини до початку прямої лінії — щоб одразу бачити, ким вона є.
+  const kin = accent && selectedId && root && selectedId !== root && byId.has(selectedId) ? kinPathTo(root, selectedId) : null;
+  const kinNodes = kin ? new Set([root, ...kin.map((s) => s.to)]) : null;
+  const tagged = layout.paths.map((p) => ({ p, rel: !!chain || (!!relation && isRelationPath(p)), main: !!accent && onLine(p),
+    kin: !!kin && pathOnSteps(p, kin) }));
+  tagged.sort((x, y) => x.rel - y.rel || x.main - y.main || x.kin - y.kin); // підсвічені лінії — поверх інших
   document.documentElement.classList.toggle('relating', !!relation);
-  linksEl.innerHTML = tagged
-    .map(({ p, rel, main }) => `<path d="${p.d}" class="${p.cls || ''}${rel ? ' rel' : main ? ' direct' : selectedId && !relation && p.ids.includes(selectedId) ? ' hl' : ''}"/>`)
+  const bands = generationBands(layout, root && layout.pos.has(root) ? root : chain?.a);
+  linksEl.innerHTML = bands.map((b, i) => `<rect class="gen-band${b.level === 0 ? ' own' : i % 2 ? ' odd' : ''}" x="0" y="${b.y - ROW_GAP / 2}" width="${layout.width}" height="${CH + ROW_GAP}"/>`).join('')
+    + tagged
+    .map(({ p, rel, main, kin: k }) => `<path d="${p.d}" class="${p.cls || ''}${rel ? ' rel' : main ? ' direct' : selectedId && !relation && p.ids.includes(selectedId) ? ' hl' : ''}${k ? ' kin' : ''}"/>`)
     .join('') + tagged.filter(({p})=>p.cls==='spouse').map(({p,rel})=>{
       const [a,b]=p.ids.map(id=>layout.pos.get(id));
       if(!a||!b)return '';
-      // Центр проміжку між картками, навіть коли шлюбна лінія розтягнута.
-      const x=(a.x+b.x+CW)/2, y=(a.y+b.y+CH)/2;
-      return `<text class="spouse-heart${rel?' rel':''}" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" role="img" aria-label="Подружжя">♥</text>`;
+      // Центр проміжку між картками, навіть коли шлюбна лінія розтягнута; для дужки — на самій дужці.
+      const [x,y]=p.heart || [(a.x+b.x+CW)/2, (a.y+b.y+CH)/2];
+      return `<text class="spouse-heart${rel?' rel':''}${p.heart?' detour':''}" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" role="img" aria-label="Подружжя">♥</text>`;
     }).join('') + layout.labels.map((l) => `<text x="${l.x}" y="${l.y}">${esc(l.text)}</text>`).join('');
   cardsEl.innerHTML = people.map((p) => {
     const { x, y } = layout.pos.get(p.id);
     const cls = ['card', p.gender, p.deathDate ? 'deceased' : '', p.id === selectedId ? 'selected' : '', p._diff ? 'diff-' + p._diff : '',
       accent ? (p.id === root ? 'direct origin' : direct.has(p.id) ? 'direct' : 'collateral') : '',
+      kinNodes && kinNodes.has(p.id) && p.id !== root && p.id !== selectedId ? 'kin' : '',
       relNodes && relNodes.has(p.id) ? 'on-path' : '', relation && (p.id === relation.a || p.id === relation.b) ? 'rel-end' : ''].join(' ');
     return `<div class="${cls}" data-id="${p.id}" style="left:${x}px;top:${y}px">
       ${avatar(p)}
@@ -1170,6 +1187,10 @@ function renderTree(hidden) {
       ${hidden && hidden.get(p.id) ? `<button class="expand" data-expand="${p.id}" title="Показати родичів">+${hidden.get(p.id)}</button>` : ''}
     </div>`;
   }).join('');
+  navState.bands = bands;
+  navState.anchor = root && layout.pos.has(root) ? root : chain?.a || null;
+  drawMinimapBase(direct, root, relNodes, kinNodes);
+  syncGenRail();
 }
 
 // Режим друку в PDF: усе дерево на одній сторінці точно свого розміру.
@@ -1192,13 +1213,182 @@ function preparePrint() {
   if (STATIC.autoPrint) setTimeout(() => window.print(), 500);
 }
 
+/* ---------------- навігація: покоління, мінікарта, рівень деталізації ---------------- */
+// Нижче цього масштабу текст карток не читається — малюємо лише кольорові плитки (у рази швидше).
+const LOD_FAR = 0.3;
+const navState = { bands: [], anchor: null, frame: 0, widths: '', far: null };
+
+// Перший показ без кешу: коротка оптимізація, глибшу робить фоновий Worker і підміняє результат.
+function quickLayout(direct, aligned) {
+  const old = window.__layoutBudget;
+  if (!PRINT && !old && getLayoutWorker()) window.__layoutBudget = 80;
+  try { return computeLayout(direct, aligned); } finally { window.__layoutBudget = old; }
+}
+
+// Назва ряду відносно опорної людини: додатні — старші покоління, від'ємні — молодші.
+function generationLabel(level) {
+  const up = ['Моє покоління', 'Батьки', 'Дідусі й бабусі', 'Прадіди', 'Прапрадіди'];
+  const down = ['', 'Діти', 'Онуки', 'Правнуки', 'Праправнуки'];
+  if (level >= 0) return up[level] || `Предки · ${level}-е покоління`;
+  return down[-level] || `Нащадки · ${-level}-е покоління`;
+}
+
+// Ряди поколінь розкладки (без блоку незв'язаних людей) із діапазоном років народження.
+function generationBands(L, anchor) {
+  if (!L) return [];
+  const iso = new Set(L.isolated || []);
+  const rows = new Map();
+  for (const [id, q] of L.pos) {
+    if (iso.has(id)) continue;
+    if (!rows.has(q.y)) rows.set(q.y, []);
+    const p = byId.get(id), y = p && Number(year(p.birthDate));
+    if (y) rows.get(q.y).push(y);
+  }
+  const ay = anchor && L.pos.has(anchor) ? L.pos.get(anchor).y : null;
+  return [...rows.keys()].sort((a, b) => a - b).map((y) => {
+    const ys = rows.get(y).sort((a, b) => a - b);
+    // Крайні 10% відкидаємо: одна помилкова дата не має розтягувати підпис.
+    const lo = ys[Math.floor(ys.length * 0.1)], hi = ys[Math.ceil(ys.length * 0.9) - 1];
+    const level = ay === null ? null : Math.round((ay - y) / (CH + ROW_GAP)) * (flipped ? -1 : 1);
+    return { y, level, years: ys.length ? (lo === hi ? `≈${lo}` : `≈${lo}–${hi}`) : '' };
+  });
+}
+
+function syncGenRail() {
+  const rail = $('#genRail');
+  if (!rail || PRINT || !rail.children) return;
+  const bands = navState.bands;
+  if (rail.children.length !== bands.length || rail.dataset.key !== bands.map((b) => b.y + ':' + b.level).join()) {
+    rail.dataset.key = bands.map((b) => b.y + ':' + b.level).join();
+    rail.innerHTML = bands.map((b) => `<div class="gen-tag${b.level === 0 ? ' own' : ''}"><b>${esc(b.level === null ? 'Покоління' : generationLabel(b.level))}</b>${b.years ? `<small>${esc(b.years)}</small>` : ''}</div>`).join('');
+  }
+  const h = viewport.clientHeight;
+  [...rail.children].forEach((el, i) => {
+    // Підпис — упритул над верхом карток свого ряду (у межах його смуги), не закриває картки.
+    const top = view.y + bands[i].y * view.s;
+    const show = top > 30 && top < h - 8;
+    el.hidden = !show;
+    if (show) el.style.transform = `translateY(${Math.round(top) - 4}px) translateY(-100%)`;
+  });
+}
+
+// Мінікарта: усе дерево в мініатюрі з рамкою видимої області; клік або перетягування — перехід.
+const minimap = { el: $('#minimap'), base: null, sx: 1, sy: 1, ox: 0, oy: 0, w: 0, h: 0 };
+function drawMinimapBase(direct, root, relNodes, kinNodes) {
+  const el = minimap.el;
+  if (!el || PRINT || !layout || !el.getContext) return;
+  const big = layout.width > viewport.clientWidth * 1.6 || layout.height > viewport.clientHeight * 1.6;
+  el.hidden = !big || !people.length;
+  if (el.hidden) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = el.clientWidth || 220, h = el.clientHeight || 64;
+  if (el.width !== Math.round(w * dpr)) el.width = Math.round(w * dpr);
+  if (el.height !== Math.round(h * dpr)) el.height = Math.round(h * dpr);
+  minimap.w = w; minimap.h = h;
+  // Невелике вертикальне/горизонтальне розтягування допустиме, але вузький ланцюжок не займає всю мапу.
+  const u = Math.min(w / layout.width, h / layout.height);
+  minimap.sx = Math.min(w / layout.width, u * 3); minimap.sy = Math.min(h / layout.height, u * 3);
+  minimap.ox = (w - layout.width * minimap.sx) / 2; minimap.oy = (h - layout.height * minimap.sy) / 2;
+  const base = minimap.base || (minimap.base = document.createElement('canvas'));
+  base.width = el.width; base.height = el.height;
+  const g = base.getContext('2d');
+  if (!g) return;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const css = getComputedStyle(el);
+  const color = (n, f) => css.getPropertyValue(n).trim() || f;
+  const tones = { other: color('--mm-card', '#c9c3b8'), direct: color('--mm-direct', '#16705c'), mark: color('--mm-mark', '#b57824') };
+  const cw = Math.max(1, CW * minimap.sx), ch = Math.max(1.5, CH * minimap.sy);
+  const layers = [[], [], []];
+  for (const p of people) {
+    const q = layout.pos.get(p.id);
+    if (!q) continue;
+    const end = relation && (p.id === relation.a || p.id === relation.b);
+    const k = p.id === selectedId || p.id === root || end || kinNodes?.has(p.id) ? 2 : direct.has(p.id) || relNodes?.has(p.id) ? 1 : 0;
+    layers[k].push(q);
+  }
+  [tones.other, tones.direct, tones.mark].forEach((fill, k) => {
+    g.fillStyle = fill;
+    for (const q of layers[k]) {
+      const grow = k === 2 ? 1.5 : 0;
+      g.fillRect(minimap.ox + q.x * minimap.sx - grow, minimap.oy + q.y * minimap.sy - grow, cw + grow * 2, ch + grow * 2);
+    }
+  });
+  drawMinimapView();
+}
+function drawMinimapView() {
+  const el = minimap.el;
+  if (!el || el.hidden || !minimap.base || !el.getContext) return;
+  const g = el.getContext('2d');
+  if (!g) return;
+  const dpr = window.devicePixelRatio || 1;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, el.width, el.height);
+  g.drawImage(minimap.base, 0, 0);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const x = minimap.ox - view.x / view.s * minimap.sx, y = minimap.oy - view.y / view.s * minimap.sy;
+  const w = availableWidth() / view.s * minimap.sx, h = viewport.clientHeight / view.s * minimap.sy;
+  // Рамка не зникає навіть на великому масштабі.
+  const rw = Math.max(6, w), rh = Math.max(6, h);
+  g.fillStyle = 'rgba(47,93,80,.12)';
+  g.strokeStyle = getComputedStyle(el).getPropertyValue('--mm-frame').trim() || '#2f5d50';
+  g.lineWidth = 1.5;
+  g.fillRect(x + (w - rw) / 2, y + (h - rh) / 2, rw, rh);
+  g.strokeRect(x + (w - rw) / 2, y + (h - rh) / 2, rw, rh);
+}
+function minimapGoTo(e) {
+  const r = minimap.el.getBoundingClientRect();
+  const wx = (e.clientX - r.left - minimap.ox) / minimap.sx, wy = (e.clientY - r.top - minimap.oy) / minimap.sy;
+  view.x = availableWidth() / 2 - wx * view.s;
+  view.y = viewport.clientHeight / 2 - wy * view.s;
+  scheduleView();
+}
+if (minimap.el) {
+  minimap.el.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    minimap.el.setPointerCapture?.(e.pointerId);
+    minimap.dragging = true;
+    canvas.style.transition = '';
+    minimapGoTo(e);
+  });
+  minimap.el.addEventListener('pointermove', (e) => { if (minimap.dragging) minimapGoTo(e); });
+  const stop = () => { minimap.dragging = false; };
+  minimap.el.addEventListener('pointerup', stop);
+  minimap.el.addEventListener('pointercancel', stop);
+}
+
+// Шлях від опорної людини до вибраної (кешується, бо рендер викликається часто).
+let kinCache = { key: null, steps: null };
+function kinPathTo(from, to) {
+  const key = from + '>' + to + '#' + people.length;
+  if (kinCache.key !== key || kinCache.people !== people) kinCache = { key, people, steps: findRelationPath(from, to) };
+  return kinCache.steps && kinCache.steps.length ? kinCache.steps : null;
+}
+
+// Пан і жести: не частіше одного разу за кадр.
+function scheduleView() {
+  if (PRINT || navState.frame) return;
+  navState.frame = requestAnimationFrame(() => { navState.frame = 0; applyView(); }) || 0;
+}
+
 function applyView(animate) {
   if (PRINT) return;
-  // На загальному плані тонкі зв’язки не мають зникати або зливатися.
-  linksEl.style.setProperty('--branch-width', Math.max(2, 0.75 / view.s) + 'px');
-  linksEl.style.setProperty('--direct-width', Math.max(4, 2 / view.s) + 'px');
+  // На загальному плані тонкі зв’язки не мають зникати або зливатися. Змінні чіпаємо лише при зміні значень,
+  // бо кожен запис перераховує стилі всіх ліній.
+  const widths = Math.max(2, 0.75 / view.s).toFixed(2) + '|' + Math.max(4, 2 / view.s).toFixed(2);
+  if (widths !== navState.widths) {
+    navState.widths = widths;
+    const [branch, direct] = widths.split('|');
+    linksEl.style.setProperty('--branch-width', branch + 'px');
+    linksEl.style.setProperty('--direct-width', direct + 'px');
+  }
+  const far = view.s < LOD_FAR;
+  if (far !== navState.far) { navState.far = far; viewport.classList.toggle('lod-far', far); }
   canvas.style.transition = animate ? 'transform .35s ease' : '';
   canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
+  $('#genRail')?.classList.toggle('animating', !!animate);
+  syncGenRail();
+  drawMinimapView();
 }
 
 function availableWidth() {
@@ -1236,7 +1426,7 @@ function zoomAt(factor, px, py) {
   view.x = px - ((px - view.x) / view.s) * s;
   view.y = py - ((py - view.y) / view.s) * s;
   view.s = s;
-  applyView();
+  scheduleView();
 }
 
 async function load() {
@@ -1283,7 +1473,7 @@ function startGesture() {
 function local(e) { const r = viewport.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 
 viewport.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('.zoom, .empty')) return;
+  if (e.target.closest('.zoom, .empty, #minimap')) return;
   viewport.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, local(e));
   if (pointers.size === 1) gesture = null;
@@ -1308,7 +1498,7 @@ viewport.addEventListener('pointermove', (e) => {
     view.x = gesture.view.x + dx;
     view.y = gesture.view.y + dy;
     view.s = gesture.view.s;
-    applyView();
+    scheduleView();
   } else if (ids.length >= 2) {
     const [i, j] = ids;
     const a0 = gesture.pts.get(i), b0 = gesture.pts.get(j), a1 = pointers.get(i), b1 = pointers.get(j);
@@ -1319,7 +1509,7 @@ viewport.addEventListener('pointermove', (e) => {
     const s = Math.max(minZoom(), Math.min(2.5, gesture.view.s * (d1 / d0)));
     const wx = (m0.x - gesture.view.x) / gesture.view.s, wy = (m0.y - gesture.view.y) / gesture.view.s;
     view.s = s; view.x = m1.x - wx * s; view.y = m1.y - wy * s;
-    applyView();
+    scheduleView();
   }
 });
 
@@ -1338,13 +1528,33 @@ viewport.addEventListener('pointercancel', endPointer);
 viewport.addEventListener('wheel', (e) => {
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) { const p = local(e); zoomAt(Math.exp(-e.deltaY * 0.01), p.x, p.y); }
-  else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
+  else { view.x -= e.deltaX; view.y -= e.deltaY; scheduleView(); }
 }, { passive: false });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 $('#zoomIn').onclick = () => zoomAt(1.25, viewport.clientWidth / 2, viewport.clientHeight / 2);
 $('#zoomOut').onclick = () => zoomAt(0.8, viewport.clientWidth / 2, viewport.clientHeight / 2);
 $('#fitBtn').onclick = () => relation?.filtered ? fitNodes(relation.nodes) : fit();
+
+// Клавіатура для полотна: стрілки — пан, +/− — масштаб, 0 — усе дерево, Home — до початку прямої лінії.
+document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (t && (t.closest?.('input, textarea, select, [contenteditable], .modal:not([hidden]), dialog[open]') || t.isContentEditable)) return;
+  if (!layout || !people.length) return;
+  const step = e.shiftKey ? 320 : 90, cx = availableWidth() / 2, cy = viewport.clientHeight / 2;
+  const act = {
+    ArrowLeft: () => { view.x += step; scheduleView(); }, ArrowRight: () => { view.x -= step; scheduleView(); },
+    ArrowUp: () => { view.y += step; scheduleView(); }, ArrowDown: () => { view.y -= step; scheduleView(); },
+    '+': () => zoomAt(1.25, cx, cy), '=': () => zoomAt(1.25, cx, cy), '-': () => zoomAt(0.8, cx, cy),
+    '0': () => $('#fitBtn').click(),
+    Home: () => { const id = selectedId || focus?.root || lineRoot; if (id) centerOn(id); },
+  }[e.key];
+  if (!act) return;
+  e.preventDefault();
+  canvas.style.transition = '';
+  act();
+});
 const flipBtn = $('#flipBtn');
 const syncFlipBtn = () => {
   flipBtn.classList.toggle('active', flipped);
@@ -2674,16 +2884,24 @@ function showRelation(a, b, filtered = false) {
 // Окрема компактна схема для знайденого шляху: лише його кроки, навіть якщо
 // ці дві людини мають інші спільні зв’язки або спільна дитина не входить у шлях.
 function computeRelationLayout(chain) {
-  let gen = 0;
-  const levels = [gen];
+  // Кроки в одному напрямку стоять стовпчиком (дитина під батьком), нова колонка — лише при
+  // розвороті напрямку чи для подружжя. Так ланцюжок має вигляд «Λ», а не довгої драбини.
+  let gen = 0, col = 0, prev = null;
+  const levels = [0], cols = [0];
   for (const step of chain.steps) {
-    gen += step.type === 'U' ? -1 : step.type === 'D' ? 1 : 0;
+    const dir = step.type === 'U' ? -1 : step.type === 'D' ? 1 : 0;
+    if (dir === 0 || (prev !== null && prev !== 0 && dir !== prev)) col++;
+    gen += dir;
+    prev = dir;
     levels.push(gen);
+    cols.push(col);
   }
   const low = Math.min(...levels), high = Math.max(...levels);
+  const COL_GAP = 64;
   const pos = new Map(chain.nodes.map((id,i) => [id, {
-    x: PAD + i * (CW + 48), y: PAD + (levels[i] - low) * (CH + ROW_GAP),
+    x: PAD + cols[i] * (CW + COL_GAP), y: PAD + (levels[i] - low) * (CH + ROW_GAP),
   }]));
+  for (const q of pos.values()) q.cx = q.x + CW / 2;
   const paths = chain.steps.map(({from,to,type}) => {
     const a=pos.get(from), b=pos.get(to);
     if (type === 'S') {
@@ -2694,7 +2912,7 @@ function computeRelationLayout(chain) {
     const ay = a.y + (downward ? CH : 0), by = b.y + (downward ? 0 : CH);
     return {ids:[from,to],d:`M${a.x+CW/2} ${ay}V${(ay+by)/2}H${b.x+CW/2}V${by}`};
   });
-  const width = PAD*2 + CW + (chain.nodes.length-1)*(CW+48);
+  const width = PAD*2 + CW + col*(CW+COL_GAP);
   const height = PAD*2 + CH + (high-low)*(CH+ROW_GAP);
   return {pos,paths,labels:[],width,height,mirrorH:height,isolated:[],deep:true,cost:0,crossings:0};
 }
@@ -2736,11 +2954,21 @@ function fitNodes(ids) {
   view.s = Math.max(Math.min(minZoom(), vh / (y1 - y0)), Math.min(1, vw / (x1 - x0), vh / (y1 - y0)));
   view.x = (vw - (x1 - x0) * view.s) / 2 - x0 * view.s;
   view.y = top + (vh - (y1 - y0) * view.s) / 2 - y0 * view.s;
+  // Довгий ланцюжок не дрібнимо до нечитабельності: показуємо його початок, далі — прокруткою.
+  const READABLE = 0.55;
+  if (relation?.filtered && view.s < READABLE) {
+    view.s = READABLE;
+    view.x = Math.max(12, (vw - (x1 - x0) * view.s) / 2) - x0 * view.s;
+    view.y = top + 12 - y0 * view.s;
+  }
   applyView(true);
 }
 
 function isRelationPath(p) {
-  return relation.steps.some(({ from, to, type }) => {
+  return pathOnSteps(p, relation.steps);
+}
+function pathOnSteps(p, steps) {
+  return steps.some(({ from, to, type }) => {
     if (type === 'S') return !!p.cls && p.ids.includes(from) && p.ids.includes(to);
     if (p.cls) return false;
     const parent = type === 'U' ? to : from, child = type === 'U' ? from : to;

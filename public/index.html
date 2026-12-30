@@ -82,6 +82,8 @@
       <svg id="links"></svg>
       <div id="cards"></div>
     </div>
+    <div id="genRail" class="gen-rail" aria-hidden="true"></div>
+    <canvas id="minimap" class="minimap" hidden role="img" aria-label="Мінікарта дерева: натисніть, щоб перейти до цієї частини" title="Мінікарта: натисніть або перетягніть, щоб перейти"></canvas>
     <div id="empty" class="empty" hidden>
       <div class="empty-icon">🌳</div>
       <h1>Почніть своє дерево</h1>
@@ -89,8 +91,8 @@
       <button class="btn primary big" id="emptyAdd">Додати першу людину</button>
     </div>
     <div class="zoom">
-      <button class="icon-btn" id="zoomIn">＋</button>
-      <button class="icon-btn" id="zoomOut">−</button>
+      <button class="icon-btn" id="zoomIn" aria-label="Збільшити" title="Збільшити (+)">＋</button>
+      <button class="icon-btn" id="zoomOut" aria-label="Зменшити" title="Зменшити (−)">−</button>
     </div>
   </main>
 

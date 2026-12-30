@@ -79,7 +79,7 @@ test('button switches distinct layout/cache modes, sets ancestors above, preserv
     flipped=true;render();const regularKey=layoutKey;
     $('#alignParentsBtn').onclick();
     assert(parentAligned);assert(!flipped);assert(layout.aligned);
-    assert(layoutKey.startsWith('line-aligned-v3:'));assert.notEqual(layoutKey,regularKey);
+    assert(layoutKey.startsWith('line-aligned-v4:'));assert.notEqual(layoutKey,regularKey);
     assert.equal($('#treeCount').textContent,'3 / 3');
     startFocus('child');assert.equal(layout.pos.size,2);assert(layout.aligned);
     exitFocus();
