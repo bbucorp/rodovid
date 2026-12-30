@@ -2086,25 +2086,53 @@ $('#emptyAdd').onclick = () => openEditor(null);
 /* ---------------- search ---------------- */
 const searchInput = $('#search'), searchResults = $('#searchResults');
 const norm = (s) => s.toLowerCase().replace(/[’'`ʼ]/g, "'");
+const searchOptions = () => [...searchResults.querySelectorAll('[data-goto]')];
+function setSearchOpen(open) {
+  searchResults.hidden = !open;
+  searchInput.setAttribute('aria-expanded', String(open));
+  if (!open) searchInput.removeAttribute('aria-activedescendant');
+}
+function setActiveOption(i) {
+  const opts = searchOptions();
+  opts.forEach((b, j) => b.setAttribute('aria-selected', String(j === i)));
+  if (opts[i]) { searchInput.setAttribute('aria-activedescendant', opts[i].id); opts[i].scrollIntoView({ block: 'nearest' }); }
+}
+function gotoSearchResult(id) {
+  searchInput.value = '';
+  setSearchOpen(false);
+  searchInput.blur();
+  if (select(id)) centerOn(id);
+}
 searchInput.addEventListener('input', () => {
   const q = norm(searchInput.value.trim());
-  if (!q) { searchResults.hidden = true; return; }
+  if (!q) { setSearchOpen(false); return; }
   const found = people.filter((p) => norm([fullName(p), p.maidenName, p.birthPlace].join(' ')).includes(q)).slice(0, 20);
   searchResults.innerHTML = found.length
-    ? found.map((p) => `<button data-goto="${p.id}">${avatar(p, 'sm')}<span>${esc(fullName(p))}<br><small style="color:var(--muted)">${esc(years(p))}</small></span></button>`).join('')
-    : '<div class="none">Нікого не знайдено</div>';
-  searchResults.hidden = false;
+    ? found.map((p, i) => `<button type="button" role="option" id="search-opt-${i}" aria-selected="false" tabindex="-1" data-goto="${p.id}">${avatar(p, 'sm')}<span>${esc(fullName(p))}<br><small style="color:var(--muted)">${esc(years(p))}</small></span></button>`).join('')
+    : '<div class="none" role="status">Нікого не знайдено</div>';
+  setSearchOpen(true);
+});
+searchInput.addEventListener('keydown', (e) => {
+  if (searchResults.hidden) return;
+  const opts = searchOptions(), cur = opts.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (opts.length) setActiveOption(e.key === 'ArrowDown' ? (cur + 1) % opts.length : (cur <= 0 ? opts.length : cur) - 1);
+  } else if (e.key === 'Enter') {
+    const b = opts[cur] || opts[0];
+    if (b) { e.preventDefault(); gotoSearchResult(b.dataset.goto); }
+  } else if (e.key === 'Escape') {
+    e.stopPropagation();
+    setSearchOpen(false);
+  }
 });
 searchResults.addEventListener('pointerdown', (e) => {
   const b = e.target.closest('[data-goto]');
   if (!b) return;
   e.preventDefault();
-  searchInput.value = '';
-  searchResults.hidden = true;
-  searchInput.blur();
-  if (select(b.dataset.goto)) centerOn(b.dataset.goto);
+  gotoSearchResult(b.dataset.goto);
 });
-searchInput.addEventListener('blur', () => setTimeout(() => (searchResults.hidden = true), 150));
+searchInput.addEventListener('blur', () => setTimeout(() => setSearchOpen(false), 150));
 
 /* ---------------- settings ---------------- */
 const sform = $('#settingsForm');

@@ -25,15 +25,15 @@
       <span id="treeCount" role="status" aria-live="polite" title="Видимі люди / усі люди">0 / 0</span>
     </div>
     <div class="search">
-      <input id="search" type="search" placeholder="Пошук людини…" autocomplete="off">
-      <div id="searchResults" class="search-results" hidden></div>
+      <input id="search" type="search" placeholder="Пошук людини…" autocomplete="off" aria-label="Пошук людини" role="combobox" aria-autocomplete="list" aria-controls="searchResults" aria-expanded="false">
+      <div id="searchResults" class="search-results" role="listbox" aria-label="Результати пошуку" hidden></div>
     </div>
     <div class="actions">
-      <button class="btn version-btn" id="versionBtn" title="Версії дерева">🗂 <span id="versionName">Основна</span></button>
-      <button class="btn primary" id="addPerson">＋ Людина</button>
-      <button class="icon-btn" id="flipBtn" title="Молодші зверху">⇅</button>
-      <button class="icon-btn" id="fitBtn" title="Показати все">⤢</button>
-      <button class="icon-btn" id="settingsBtn" title="Налаштування">⚙︎</button>
+      <button class="btn version-btn" id="versionBtn" title="Версії дерева"><span aria-hidden="true">🗂</span> <span id="versionName">Основна</span></button>
+      <button class="btn primary" id="addPerson" aria-label="Додати людину">＋ Людина</button>
+      <button class="icon-btn" id="flipBtn" title="Молодші зверху" aria-label="Молодші зверху">⇅</button>
+      <button class="icon-btn" id="fitBtn" title="Показати все" aria-label="Показати все дерево">⤢</button>
+      <button class="icon-btn" id="settingsBtn" title="Налаштування" aria-label="Налаштування">⚙︎</button>
     </div>
   </header>
 
@@ -69,7 +69,7 @@
   <div id="relationBar" class="relation-bar" hidden>
     <span id="relationText"></span>
     <button class="btn" id="relationDetails" hidden>Ланцюжок</button>
-    <button class="icon-btn" id="relationClose" title="Скасувати">✕</button>
+    <button class="icon-btn" id="relationClose" title="Скасувати" aria-label="Скасувати зв'язок">✕</button>
   </div>
 
   <div id="lineBar" hidden>
@@ -89,13 +89,13 @@
       <button class="btn primary big" id="emptyAdd">Додати першу людину</button>
     </div>
     <div class="zoom">
-      <button class="icon-btn" id="zoomIn">＋</button>
-      <button class="icon-btn" id="zoomOut">−</button>
+      <button class="icon-btn" id="zoomIn" aria-label="Збільшити" title="Збільшити">＋</button>
+      <button class="icon-btn" id="zoomOut" aria-label="Зменшити" title="Зменшити">−</button>
     </div>
   </main>
 
   <aside id="panel" class="panel" hidden>
-    <button class="icon-btn close" data-close="panel">✕</button>
+    <button class="icon-btn close" data-close="panel" aria-label="Закрити картку">✕</button>
     <div id="panelBody"></div>
   </aside>
 
