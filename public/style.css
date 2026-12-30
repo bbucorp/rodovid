@@ -701,11 +701,11 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
   .relation-bar { left: 12px; transform: none; max-width: calc(100vw - 80px); }
   /* Коли відкрита картка-аркуш, панель режиму стоїть угорі, а аркуш коротшає під неї. */
   html:has(#panel:not([hidden])) .relation-bar { top: calc(var(--top) + 10px); bottom: auto; max-width: calc(100vw - 24px); }
-  html:has(#focusBar:not([hidden])):has(#panel:not([hidden])) .relation-bar { top: calc(var(--top) + 66px); }
+  html:has(#focusBar:not([hidden])):has(#panel:not([hidden])) .relation-bar { top: calc(var(--top) + 104px); }
   html:has(#panel:not([hidden])):is(:has(#focusBar:not([hidden])), :has(#relationBar:not([hidden]))) .panel {
-    max-height: calc(100dvh - var(--top) - var(--ds-mode-bars-h, 72px));
+    max-height: calc(100dvh - var(--top) - var(--ds-mode-bars-h, 108px));
   }
-  html:has(#focusBar:not([hidden])):has(#relationBar:not([hidden])):has(#panel:not([hidden])) { --ds-mode-bars-h: 190px; }
+  html:has(#focusBar:not([hidden])):has(#relationBar:not([hidden])):has(#panel:not([hidden])) { --ds-mode-bars-h: 230px; }
   html:has(#relationBar:not([hidden])):has(#panel:not([hidden])) { --ds-mode-bars-h: 130px; }
 }
 
