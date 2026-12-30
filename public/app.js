@@ -970,14 +970,14 @@ function reviewPanel(p) {
   if(compare) return '';
   const state=reviewFor(p), r=state.record;
   let detail='';
-  if(state.confirmed) detail=`<div class="review-author">Підтвердив(-ла) <b>${esc(reviewerName(r))}</b></div>${r.email && r.email!==r.name?`<div class="review-email">${esc(r.email)}</div>`:''}<div class="review-time">${esc(reviewDate(r))}</div>`;
+  if(state.confirmed) detail=`<div class="review-author">Підтвердив(-ла) <b>${esc(reviewerName(r))}</b> · ${esc(reviewDate(r))}</div>${r.email && r.email!==r.name?`<div class="review-email">${esc(r.email)}</div>`:''}`;
   else if(state.stale) detail=`<div class="review-author">Після перевірки змінено інформацію. Попередня перевірка — ${esc(reviewerName(r))}, ${esc(reviewDate(r))}.</div>`;
   else if(r?.status==='review') detail=`<div class="review-author">Позначив(-ла) для повторної перевірки ${esc(reviewerName(r))}, ${esc(reviewDate(r))}.</div>`;
   else detail='<div class="review-author">Ще ніхто не підтвердив цей запис.</div>';
   const actions=readOnly()?'':window.RodovidCloud
     ? state.confirmed?'<button class="btn review-reopen" data-act="reopen-review">Потребує повторної перевірки</button>':'<button class="btn primary review-confirm" data-act="confirm-review">✓ Підтвердити інформацію</button>'
     : '<p class="review-local">Для персональної перевірки відкрий хмарну версію та увійди через Google.</p>';
-  return `<details class="review-panel person-check ${state.confirmed?'verified':'pending'}"><summary class="review-heading">${state.confirmed?'✓ Підтверджено':'Потребує перевірки'}</summary>${detail}${actions}</details>`;
+  return `<div class="review-panel person-check ${state.confirmed?'verified':'pending'}"><div class="review-heading">${state.confirmed?'✓ Підтверджено':'Потребує перевірки'}</div>${detail}${actions}</div>`;
 }
 async function setPersonReview(p, action, button) {
   if (readOnly() || !window.RodovidCloud || !p) return;
@@ -1439,6 +1439,25 @@ function imageURL(v) {
   return webURL(v) || (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v || '') ? v : '');
 }
 const isScan = url => /\.(?:jpe?g|png|webp)(?:[?#]|$)/i.test(url || '');
+// Ключ для порівняння посилань: http/https і кінцевий «/» не роблять із документа інший.
+function urlKey(v) {
+  const url = webURL(v);
+  if (!url) return imageURL(v);
+  const u = new URL(url);
+  u.protocol = 'https:';
+  return u.href.replace(/\/$/, '');
+}
+const documentKeys = docs => new Set(docs.flatMap(d => [urlKey(d.url), urlKey(d.image)]).filter(Boolean));
+function sourceLabel(url) {
+  const u = new URL(url);
+  const scan = u.pathname.match(/([^/]+)\.(?:jpe?g|png|webp)$/i);
+  return scan ? 'Скан ' + scan[1] : 'Джерело · ' + u.hostname.replace(/^www\./, '');
+}
+
+// Лише підписи для читача: дані картки не змінюються.
+const isHypothesis = s => /гіпотез|припущен|припуска|ймовірн|імовірн|вірогідн|можлив|не доведен|не ототожнен|не підтверджен/i.test(String(s || ''));
+const isUncertainDate = s => /[?~≈]|(?:^|[\s(])(?:бл\.|ок\.|близько|приблизно|орієнтовно|можливо|ймовірно|імовірно|між|до|після)(?=[\s\d])|\d{4}\s*(?:[–—-]|\/|або)\s*\d{4}/i.test(String(s || ''));
+const badge = (kind, text) => `<span class="pc-badge ${kind}">${esc(text)}</span>`;
 const pointURL = (p) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([p.lat, p.lng].join(','));
 function coordinates(p) {
   if (String(p.lat ?? '').trim() === '' || String(p.lng ?? '').trim() === '') return null;
@@ -1452,19 +1471,21 @@ function resolvedPlace(raw) {
     lat: h.lat, lng: h.lng, radius: h.radius, mapNote: h.note, mapDescription: h.description };
 }
 function legacySources(p) {
-  const existing = new Set(listField(p.documents).flatMap(d => [webURL(d.url), webURL(d.image)]).filter(Boolean));
-  const result = [];
+  const existing = documentKeys(listField(p.documents));
+  const found = new Map();
   // Старі посилання з описів показуємо окремо, поки не встановлено конкретний акт/рядок.
   for (const line of [p.summary, p.biography].filter(Boolean).join('\n').split('\n')) {
     for (const match of line.matchAll(/https?:\/\/[^\s<>"\]]+/gi)) {
       const url = webURL(match[0].replace(/[.,;:)]+$/, ''));
-      if (url && !existing.has(url) && (isScan(url) || /archium|archives\.gov\.ua|familysearch|szukajwarchiwach|geneteka/i.test(url))) {
-        existing.add(url);
-        result.push({ title: 'Джерело з опису', url, image: isScan(url) ? url : '', evidence: line.trim(), status: 'review' });
+      const key = urlKey(url);
+      if (url && !existing.has(key) && (isScan(url) || /archium|archives\.gov\.ua|familysearch|szukajwarchiwach|geneteka/i.test(url))) {
+        // Один скан — одна картка, але всі рядки опису, що на нього посилаються, лишаються.
+        if (!found.has(key)) found.set(key, { title: sourceLabel(url), url, image: isScan(url) ? url : '', lines: new Set(), status: 'review' });
+        found.get(key).lines.add(line.trim());
       }
     }
   }
-  return result;
+  return [...found.values()].map(({ lines, ...d }) => ({ ...d, evidence: [...lines].join('\n') }));
 }
 function personPlaces(p) {
   return listField(p.places).map(resolvedPlace);
@@ -1488,11 +1509,11 @@ function mapMatches(p) {
     [p.lastName,p.maidenName].some(s=>norm(s)===norm(surname)) && year(p.birthDate)===y);
 }
 function mapDocumentSuggestions(p) {
-  const seen=new Set([...listField(p.documents),...legacySources(p)].map(d=>webURL(d.url)));
+  const seen=documentKeys([...listField(p.documents),...legacySources(p)]);
   return mapMatches(p).flatMap(([, , ,house,scan,evidence])=>{
     const h=houseCatalog.find(x=>x.id===house), d=h?.docs.find(d=>d.url.includes('/'+scan+'.'));
-    if(!d || seen.has(d.url)) return [];
-    seen.add(d.url);
+    if(!d || seen.has(urlKey(d.url))) return [];
+    seen.add(urlKey(d.url));
     return [{ title:d.title, url:d.url, image:d.url, evidence:evidence+' Звірити оригінал і точний рядок.', status:'review', contextLabel:'Зіставлення з дослідженням карти 1879 року' }];
   });
 }
@@ -1519,88 +1540,179 @@ async function setDocumentReview(p,button) {
   try {await api('POST','/api/people/'+encodeURIComponent(p.id)+'/verification',{action,version:reviewVersion,documentFingerprint:Review.documentFingerprint(d)}); await load(); toast('Статус документа оновлено');}
   catch(e){toast(e.message,true);if(e.status===409)await load();}finally{button.disabled=false;}
 }
-function sourceCard(d, i, candidate = false, p = null, expanded = false) {
+// Скан (цілий або вирізаний за координатами) — той самий вигляд у картці та у вікні збільшення.
+function scanMarkup(src, crop, alt, lazy = true) {
+  const box = crop ? ` style="position:relative;overflow:hidden;aspect-ratio:${crop.w}/${crop.h}"` : '';
+  const pic = crop ? ` style="position:absolute;width:${100*crop.W/crop.w}%;max-width:none;max-height:none;height:auto;left:${-100*crop.x/crop.w}%;top:${-100*crop.y/crop.h}%"` : '';
+  return `<div class="scan-crop"${box}><img${pic} src="${esc(src)}"${lazy ? ' loading="lazy"' : ''} referrerpolicy="no-referrer" alt="${esc(alt)}"></div>`;
+}
+function scanParts(d) {
   const url = webURL(d.url), image = imageURL(d.image) || (isScan(url) ? url : '');
-  const source = url || (image && webURL(image));
-  const crop=Review.crop(d.crop), fragment=imageURL(d.fragment);
-  const scan=fragment||image;
-  const cropStyle=!fragment&&crop?'style="display:block;position:relative;overflow:hidden;aspect-ratio:'+crop.w+'/'+crop.h+';"':'';
-  const imgStyle=!fragment&&crop?'style="position:absolute;width:'+(100*crop.W/crop.w)+'%;max-width:none;max-height:none;height:auto;left:'+(-100*crop.x/crop.w)+'%;top:'+(-100*crop.y/crop.h)+'%;"':'';
-  const ready=Review.documentReady(d), confirmed=p && Review.documentState(p,d).confirmed;
-  const label=confirmed?'Перевірено':ready?'До перевірки':'Без розмітки';
-  const ref=String(d.reference || '').replace(/https?:\/\/\S+/g,'').trim();
-  const title=/^Архівний скан/.test(d.title) && ref ? ref.slice(0,105)+(ref.length>105?'…':'') : d.title || 'Документ '+(i+1);
-  const note=String(d.evidence||'').replace(/^Посилання з попередньої біографії цієї людини; конкретний запис ще не звірено\.\s*/,'').replace(/https?:\/\/\S+/g,'').trim();
-  return `<details class="evidence-card doc-item" data-record-index="${candidate?'':i}" ${expanded?'open':''}>
-    <summary><strong>${esc(title.replace(/^Для зіставлення · /,''))}</strong><small class="${confirmed?'done':''}">${label}</small></summary>
-    ${note && note!==ref ? `<p class="connection">${esc(note)}</p>` : ''}
-    ${ref && title!==ref ? `<p class="record-reference">${esc(ref)}</p>` : ''}
-    ${d.locator ? `<p class="record-reference">${esc(d.locator)}</p>` : ''}
-    ${scan ? `<a class="scan-frame" href="${esc(source || scan)}" data-scan-view><div ${cropStyle}><img ${imgStyle} src="${esc(scan)}" loading="lazy" referrerpolicy="no-referrer" alt="Скан документа: ${esc(d.title || '')}"></div><span>${crop||fragment?'Збільшити фрагмент':'Переглянути скан'}</span></a>` : ''}
-    ${d.translation ? `<div class="record-label">Українською</div><p class="record-text">${esc(d.translation)}</p>` : '<p class="record-empty">Рядок і переклад ще не звірено.</p>'}
+  return { url, image, fragment: imageURL(d.fragment), crop: Review.crop(d.crop), source: url || (image && webURL(image)) };
+}
+const cleanNote = s => String(s || '').replace(/^Посилання з попередньої біографії цієї людини; конкретний запис ще не звірено\.\s*/, '').replace(/https?:\/\/\S+/g, '').replace(/[ \t]+/g, ' ').trim();
+const cleanRef = d => String(d.reference || '').replace(/https?:\/\/\S+/g, '').trim();
+const isContext = d => /^Для зіставлення · /.test(d.title || '');
+function documentTitle(d, i) {
+  const ref = cleanRef(d);
+  const title = /^Архівний скан/.test(d.title) && ref ? ref.slice(0, 105) + (ref.length > 105 ? '…' : '') : d.title || 'Документ ' + (i + 1);
+  return title.replace(/^Для зіставлення · /, '');
+}
+// Збіг усіх змістовних полів означає той самий рядок того самого скану.
+function recordLineKey(d) {
+  const norm = v => String(v || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');
+  const content = [d.locator, d.crop, d.fragment, d.translation, d.transcription, cleanNote(d.evidence)].map(norm);
+  return content.some(Boolean) ? content.join('|') : ['ref', norm(d.reference), norm(String(d.title || '').replace(/^Для зіставлення · /, ''))].join('|');
+}
+// Один скан показується один раз; різні рядки на ньому лишаються окремими. Дані не змінюються.
+function documentGroups(p) {
+  const items = listField(p.documents).map((d, i) => ({ d, i, url: urlKey(d.url), scan: urlKey(d.image) || (isScan(webURL(d.url)) ? urlKey(d.url) : '') }));
+  const byKey = new Map(), groups = [];
+  for (const item of [...items].sort((a, b) => !a.scan - !b.scan || a.i - b.i)) {
+    const key = item.scan || item.url;
+    let group = key && byKey.get(key);
+    if (!group) { group = []; groups.push(group); }
+    group.push(item);
+    if (key) byKey.set(key, group);
+    if (item.url && !byKey.has(item.url)) byKey.set(item.url, group);
+  }
+  const rank = d => (Review.documentState(p, d).confirmed ? 1000 : 0) + (Review.documentReady(d) ? 500 : 0) + Object.values(d).filter(Boolean).length;
+  return groups.map(group => {
+    const lines = new Map();
+    for (const item of group.sort((a, b) => a.i - b.i)) {
+      const key = recordLineKey(item.d), line = lines.get(key);
+      if (!line) lines.set(key, { d: item.d, i: item.i, copies: 0 });
+      else {
+        line.copies++;
+        if (rank(item.d) > rank(line.d)) Object.assign(line, { d: item.d, i: item.i });
+      }
+    }
+    const list = [...lines.values()];
+    return {
+      index: group[0].i, lines: list,
+      ready: list.some(l => Review.documentReady(l.d)),
+      context: list.every(l => isContext(l.d)),
+      confirmed: list.filter(l => Review.documentState(p, l.d).confirmed).length,
+    };
+  }).sort((a, b) => a.index - b.index);
+}
+const candidateDocs = p => [...legacySources(p), ...mapDocumentSuggestions(p)];
+function documentStatus(group, candidate) {
+  if (candidate) return badge('candidate', 'Кандидат · Потребує перевірки');
+  const n = group.lines.length, k = group.confirmed;
+  if (k === n) return badge('fact', '✓ Перевірено людиною');
+  if (k) return badge('pending', `Перевірено ${k} із ${n}`);
+  return group.ready ? badge('pending', 'Чекає перевірки') : badge('uncertain', 'Без розмітки рядка');
+}
+function documentLine(p, line, number, total, candidate, shown) {
+  const { d, i, copies } = line;
+  const { url, image, fragment, crop, source } = scanParts(d);
+  const scan = fragment || image;
+  const view = [urlKey(scan), fragment ? '' : d.crop || ''].join('|');
+  const ref = cleanRef(d), note = cleanNote(d.evidence), title = documentTitle(d, i);
+  const fields = (label, value, cls = '') => value ? `<div class="record-label">${label}</div><p class="record-text ${cls}">${esc(value)}</p>` : '';
+  const repeated = shown.has(view);
+  shown.add(view);
+  return `<div class="doc-line">
+    ${total > 1 ? `<h5>Запис ${number} із ${total}: ${esc(title)}</h5>` : ''}
+    ${isHypothesis([note, d.title].join(' ')) ? `<p>${badge('hypothesis', 'Припущення — не встановлений факт')}</p>` : ''}
+    ${note && note !== ref ? `<div class="record-label">${candidate ? 'Звідки взято посилання' : 'Що це доводить'}</div><p class="connection">${esc(note)}</p>` : ''}
+    ${fields('Де в документі', d.locator)}
+    ${scan && !repeated ? `<a class="scan-frame" href="${esc(source || scan)}" data-scan-view data-scan-full="${esc(image)}" data-scan-fragment="${esc(fragment)}" data-scan-crop="${esc(crop ? d.crop : '')}" data-scan-source="${esc(source || '')}" data-scan-caption="${esc([d.locator, d.translation || note].filter(Boolean).join('\n'))}">${scanMarkup(scan, fragment ? null : crop, 'Скан документа: ' + title)}<span>🔍 ${crop || fragment ? 'Збільшити фрагмент' : 'Збільшити скан'}</span></a>` : ''}
+    ${d.translation ? fields('Переклад рядка', d.translation) : `<p class="record-empty">${candidate && !note ? 'Посилання наведене в описі без пояснення. Який рядок стосується людини, ще не встановлено.' : 'Конкретний рядок і переклад ще не звірено.'}</p>`}
     ${d.transcription ? `<details class="verbatim"><summary>Текст оригіналу</summary><p class="record-text" dir="auto">${esc(d.transcription)}</p></details>` : ''}
-    ${source ? `<a class="record-link" href="${esc(source)}" target="_blank" rel="noopener noreferrer">Відкрити оригінал ↗</a>` : ''}
-    ${p && !candidate ? documentReviewPanel(p,d,i) : ''}
+    ${ref && title !== ref ? `<p class="record-reference">${esc(ref)}</p>` : ''}
+    ${copies ? `<p class="record-reference">Однакових копій цього запису: ${copies} (показано один раз)</p>` : ''}
+    ${p && !candidate ? documentReviewPanel(p, d, i) : ''}
+  </div>`;
+}
+function documentCard(p, group, { candidate = false, expanded = false } = {}) {
+  const first = group.lines[0];
+  const links = new Map();
+  for (const { d } of group.lines) {
+    const { url, image, source } = scanParts(d);
+    if (source) links.set(urlKey(source), [source, /archium|archives|familysearch|szukajwarchiwach|geneteka/i.test(source) ? 'Відкрити в архіві ↗' : 'Відкрити джерело ↗']);
+    if (url && webURL(image) && urlKey(image) !== urlKey(url)) links.set(urlKey(image), [image, 'Прямий файл скану ↗']);
+  }
+  const shown = new Set();
+  return `<details class="evidence-card doc-item${candidate ? ' is-candidate' : ''}" data-record-index="${candidate ? '' : group.index}" ${expanded ? 'open' : ''}>
+    <summary><strong>${esc(documentTitle(first.d, first.i))}</strong>${candidate && cleanNote(first.d.evidence) ? `<span class="pc-excerpt">${esc(cleanNote(first.d.evidence))}</span>` : ''}<span class="pc-badges">${documentStatus(group, candidate)}${group.context ? badge('uncertain', 'Для зіставлення') : ''}${group.lines.length > 1 ? badge('neutral', 'Записів на скані: ' + group.lines.length) : ''}</span></summary>
+    ${group.lines.map((line, n) => documentLine(p, line, n + 1, group.lines.length, candidate, shown)).join('')}
+    ${[...links.values()].map(([href, label]) => `<a class="record-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${label}<small>${esc(new URL(href).hostname.replace(/^www\./, ''))}</small></a>`).join('')}
   </details>`;
 }
+function sourceCard(d, i, candidate = false, p = null, expanded = false) {
+  const group = { index: i, lines: [{ d, i, copies: 0 }], ready: Review.documentReady(d), context: isContext(d),
+    confirmed: p && Review.documentState(p, d).confirmed ? 1 : 0 };
+  return documentCard(p, group, { candidate, expanded });
+}
 function documentSection(p) {
-  const docs=listField(p.documents), candidates=[...legacySources(p),...mapDocumentSuggestions(p)];
-  const rows=docs.map((d,i)=>({d,i})), ready=rows.filter(({d})=>Review.documentReady(d));
-  const pending=rows.filter(({d})=>!Review.documentReady(d));
-  const confirmed=ready.filter(({d})=>Review.documentState(p,d).confirmed).length;
-  const group=(label,entries,candidate=false)=>entries.length?`<details class="source-group"><summary>${label} · ${entries.length}</summary>${entries.map(({d,i})=>sourceCard(d,i,candidate,p)).join('')}</details>`:'';
-  const context=ready.filter(({d})=>/^Для зіставлення · /.test(d.title));
-  const primary=ready.filter(r=>!context.includes(r));
-  return `${docs.length?`<p class="doc-count">З перекладом ${ready.length} із ${docs.length} · Перевірено ${confirmed}</p>`:''}
-    ${primary.map(({d,i},n)=>sourceCard(d,i,false,p,n===0)).join('')}
-    ${group('Для зіставлення',context)}
-    ${group('Очікують розмітки',pending)}
-    ${group('Інші посилання',candidates.map((d,i)=>({d,i})),true)}
-    ${!docs.length && !candidates.length ? '<p class="record-empty">У картці ще немає документів.</p>' : ''}
-    ${!readOnly()?'<button class="btn record-add" data-act="documents">Додати або змінити документи</button>':''}`;
+  const groups = documentGroups(p), candidates = candidateDocs(p);
+  const lines = groups.flatMap(g => g.lines);
+  const translated = lines.filter(l => Review.documentReady(l.d)).length;
+  const confirmed = groups.reduce((n, g) => n + g.confirmed, 0);
+  const folded = (label, list, render, open = false) => list.length ? `<details class="source-group" ${open ? 'open' : ''}><summary>${label} · ${list.length}</summary>${list.map(render).join('')}</details>` : '';
+  const primary = groups.filter(g => g.ready && !g.context);
+  return `<h3 class="pc-title">Документи та докази</h3>
+    ${groups.length ? `<p class="doc-count">Сканів і джерел: ${groups.length} · Записів із перекладом: ${translated} із ${lines.length} · Перевірено: ${confirmed}</p>` : ''}
+    ${primary.map((g, n) => documentCard(p, g, { expanded: n === 0 })).join('')}
+    ${folded('Для зіставлення', groups.filter(g => g.ready && g.context), g => documentCard(p, g))}
+    ${folded('Очікують розмітки', groups.filter(g => !g.ready), g => documentCard(p, g), !primary.length)}
+    ${candidates.length ? '<p class="pc-hint">Кандидати — це посилання, знайдені в описах і дослідженнях. Вони ще не є доказом про цю людину.</p>' : ''}
+    ${folded('Знайдені кандидати', candidates.map((d, i) => [d, i]), ([d, i]) => sourceCard(d, i, true, p, !groups.length && !i), !groups.length)}
+    ${!groups.length && !candidates.length ? '<p class="record-empty">У картці ще немає документів.</p>' : ''}
+    ${!readOnly() ? '<button class="btn record-add" data-act="documents">Додати або змінити документи</button>' : ''}`;
 }
 function personStory(p) {
   const story=String(p.biography||'').trim();
   if(!story)return '';
-  if(story.length<500 && !/https?:|ЦДІАЛ|зобр\./i.test(story))return `<div class="bio">${esc(story)}</div>`;
   const lines=story.split(/\n+/).map(x=>x.trim()).filter(Boolean);
-  return `<details class="research"><summary>Біографія та нотатки дослідження</summary>${lines.map(line=>{
+  return `<div class="research"><h4>Історія та нотатки дослідження</h4>${lines.map(line=>{
     const html=line.split(/(https?:\/\/[^\s<>"\]]+)/gi).map((s,i)=>{
       if(!(i%2))return esc(s);
-      const url=webURL(s.replace(/[.,;:)]+$/,''));
-      return url?`<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">Джерело ↗</a>`:esc(s);
+      const clean=s.replace(/[.,;:)]+$/,''), url=webURL(clean);
+      return url?`<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${esc(sourceLabel(url))} ↗</a>${esc(s.slice(clean.length))}`:esc(s);
     }).join('');
-    return '<p>'+html+'</p>';
-  }).join('')}</details>`;
+    return isHypothesis(line) ? `<p class="is-hypothesis">${badge('hypothesis','Припущення')} ${html}</p>` : '<p>'+html+'</p>';
+  }).join('')}</div>`;
 }
-function placeCard(p, candidate = false) {
+function placeStatus(p, kind) {
+  if (kind === 'candidate') return badge('candidate', 'Кандидат · Можливий зв’язок');
+  if (kind === 'event') return badge('neutral', 'Місце події') + (isUncertainDate(p.date) ? badge('uncertain', 'Непевна дата') : '');
+  const date = isUncertainDate(p.period) ? badge('uncertain', 'Непевна дата') : '';
+  if (p.status === 'confirmed') return badge('fact', 'Підтверджено джерелом') + date;
+  return (isHypothesis([p.title, p.period, p.evidence].join(' ')) ? badge('hypothesis', 'Припущення') : badge('pending', 'Потребує перевірки')) + date;
+}
+function placeCard(p, candidate = false, event = false) {
   const co = coordinates(p), historic = houseCatalog.some(h => h.id === String(p.houseId));
   const q = co ? [co.lat, co.lng].join(',') : p.title;
   const google = q ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) : '';
-  return `<article class="evidence-card place-card">
-    <div class="record-heading"><h4>${esc(p.title || 'Місце')}</h4><span class="record-status ${p.status === 'confirmed' && !candidate ? 'verified' : ''}">${candidate ? 'Можливий зв’язок' : p.status === 'confirmed' ? 'Підтверджено джерелом' : 'Потребує перевірки'}</span></div>
+  return `<article class="evidence-card place-card${candidate ? ' is-candidate' : ''}">
+    <h4>${esc(p.title || 'Місце')}</h4>
+    <div class="pc-badges">${placeStatus(p, candidate ? 'candidate' : event ? 'event' : 'residence')}</div>
     ${p.period ? `<p class="record-reference">${esc(p.period)}</p>` : ''}
+    ${historic ? `<div class="map-compare" data-house="${esc(p.houseId)}"><div class="map-canvas"><p class="record-empty">Завантаження історичної карти…</p></div><div class="map-slider"><span>Сучасна</span><input type="range" min="0" max="100" value="65" aria-label="Прозорість плану 1879 року"><span>1879</span><output>65%</output></div><a class="record-link" href="${STATIC ? mapPublic : mapAsset}#h${esc(p.houseId)}" target="_blank" rel="noopener noreferrer">Відкрити історичну карту окремо ↗</a><p class="map-credit">© OpenStreetMap contributors · ЦДІАЛ України · Gesher Galicia</p></div>` : ''}
     ${co ? `<div class="map-coordinates">${co.lat}, ${co.lng}${p.radius ? ' · радіус ≈ ' + esc(p.radius) + ' м' : ''}</div>` : '<p class="record-reference">Точні координати не встановлено</p>'}
-    ${historic ? `<div class="map-compare" data-house="${esc(p.houseId)}"><div class="map-canvas"><p class="record-empty">Завантаження історичної карти…</p></div><div class="map-slider"><span>Сучасна</span><input type="range" min="0" max="100" value="0" aria-label="Прозорість плану 1879 року"><span>1879</span></div><p class="map-credit">© OpenStreetMap contributors · ЦДІАЛ України · Gesher Galicia. <a href="${STATIC ? mapPublic : mapAsset}#h${esc(p.houseId)}" target="_blank" rel="noopener noreferrer">Повна карта ↗</a></p></div>` : ''}
-    ${q ? `<details class="google-preview" ${historic ? '' : 'open'}><summary>Перегляд Google Maps</summary><div class="google-frame" data-google="${esc(q)}"></div></details>` : ''}
     ${p.evidence ? `<div class="record-label">Зв’язок із людиною</div><p class="record-text">${esc(p.evidence)}</p>` : ''}
     ${p.mapDescription ? `<div class="record-label">Дані карти (про будинок)</div><p class="record-text">${esc(p.mapDescription)}</p>` : ''}
     ${p.mapNote ? `<p class="map-warning">${esc(p.mapNote)}</p>` : ''}
-    ${google ? `<a class="record-link" href="${esc(google)}" target="_blank" rel="noopener noreferrer">${co ? 'Відкрити точку' : 'Знайти місце'} в Google Maps ↗</a>` : ''}
+    ${q ? `<details class="google-preview" ${historic || event ? '' : 'open'}><summary>Перегляд Google Maps</summary><div class="google-frame" data-google="${esc(q)}"></div></details>` : ''}
+    ${google ? `<a class="record-link secondary" href="${esc(google)}" target="_blank" rel="noopener noreferrer">${co ? 'Відкрити точку' : 'Знайти місце'} в Google Maps ↗</a>` : ''}
   </article>`;
 }
 function placeSection(p) {
-  const places = personPlaces(p), candidates = candidateHouses(p);
+  const places = [...new Map(personPlaces(p).map(x => [JSON.stringify(x), x])).values()], candidates = candidateHouses(p);
   // Місця народження/смерті не прирівнюємо до адрес проживання.
   const lifeEvents = [
-    p.birthPlace && { title: p.birthPlace, period: ['Місце народження', p.birthDate].filter(Boolean).join(' · ') },
-    p.deathPlace && { title: p.deathPlace, period: ['Місце смерті / поховання', p.deathDate].filter(Boolean).join(' · ') }
+    p.birthPlace && { title: p.birthPlace, date: p.birthDate, period: ['Місце народження', p.birthDate].filter(Boolean).join(' · ') },
+    p.deathPlace && { title: p.deathPlace, date: p.deathDate, period: ['Місце смерті / поховання', p.deathDate].filter(Boolean).join(' · ') }
   ].filter(Boolean);
-  return `${!readOnly() ? '<button class="btn record-add" data-act="places">＋ Додати або змінити місця</button>' : ''}
+  return `<h3 class="pc-title">Місця проживання</h3>
     ${places.map(x => placeCard(x)).join('')}
+    ${!places.length ? '<p class="record-empty">Адреса проживання ще не встановлена. Можна додати координати або вибрати будинок із карти Городка.</p>' : ''}
     ${candidates.length ? '<h4 class="record-divider">Будинки з тих самих джерел — звірити конкретну особу</h4>' + candidates.map(h => placeCard(resolvedPlace({houseId:h.id}), true)).join('') : ''}
-    ${lifeEvents.length ? '<h4 class="record-divider">Місця життєвих подій (не обов’язково проживання)</h4>' + lifeEvents.map(x=>placeCard(x)).join('') : ''}
-    ${!places.length && !candidates.length && !lifeEvents.length ? '<p class="record-empty">Адреса проживання ще не встановлена. Можна додати координати або вибрати будинок із карти Городка.</p>' : ''}`;
+    ${lifeEvents.length ? '<h4 class="record-divider">Місця життєвих подій (не обов’язково проживання)</h4>' + lifeEvents.map(x=>placeCard(x, false, true)).join('') : ''}
+    ${!readOnly() ? '<button class="btn record-add" data-act="places">＋ Додати або змінити місця</button>' : ''}`;
 }
 let historicMapPromise;
 function historicMap() {
@@ -1640,7 +1752,7 @@ function activateMaps(section) {
       // У картці одна незалежна копія; id не дублюємо в DOM.
       layer.removeAttribute('id');
       const slider=block.querySelector('input');
-      slider.oninput=()=>layer.setAttribute('opacity', Number(slider.value)/100);
+      slider.oninput=()=>{ layer.setAttribute('opacity', Number(slider.value)/100); block.querySelector('output').textContent=slider.value+'%'; };
       slider.oninput();
       block.querySelector('.map-canvas').replaceChildren(svg);
     }).catch(()=>{ if (block.isConnected) block.querySelector('.map-canvas').textContent='Не вдалося завантажити накладення. Відкрий повну карту нижче.'; });
@@ -1675,9 +1787,11 @@ function renderPanel() {
   const panel = $('#panel');
   const actionsOpen = panel.hidden || tabPerson !== p.id || panel.querySelector('.person-options')?.open !== false;
   if (tabPerson !== p.id) { tabPerson=p.id; personTab='description'; panel.scrollTop=0; }
-  const fact = (label, ...vals) => {
-    const v = vals.filter(Boolean).join(', ');
-    return v ? `<dt>${label}</dt><dd>${esc(v)}</dd>` : '';
+  const fact = (label, date, place) => {
+    const v = [date, place].filter(Boolean).join(', ');
+    if (!v) return '';
+    const notes = (isUncertainDate(date) ? badge('uncertain', 'Непевна дата') : '') + (isHypothesis(v) ? badge('hypothesis', 'Припущення') : '');
+    return `<dt>${label}</dt><dd>${esc(v)}${notes ? `<span class="pc-badges">${notes}</span>` : ''}</dd>`;
   };
   const parents = parentsOf(p), spouses = spousesOf(p), children = childrenOf(p.id), sibs = siblingsOf(p);
   const section = (title, ids) => (ids.length ? `<h4>${title}</h4>${relChips(ids)}` : '');
@@ -1691,13 +1805,6 @@ function renderPanel() {
       <div class="sub">${p.maidenName ? `дів. ${esc(p.maidenName)} · ` : ''}${esc(years(p))}</div></div>
     </div>
     <div class="person-tools">${reviewPanel(p)}<details class="person-options"${actionsOpen ? ' open' : ''}><summary>Дії</summary>
-    <div class="view-actions">
-      ${!focus && !compare ? `<button class="btn wide" data-act="pin">${lineRoot === p.id ? 'Прибрати акцент' : 'Пряма лінія від цієї людини'}</button>` : ''}
-      <button class="btn" data-act="focus">🌳 Дерево предків</button>
-      <button class="btn" data-act="lineage">⬆ Виділити предків</button>
-      <button class="btn" data-act="relate">🔗 Зв'язок з…</button>
-      <button class="btn" data-act="relate-filter">🔗 Зв'язок + фільтр</button>
-    </div>
     ${readOnly() ? '' : `<div class="p-actions">
       <button class="btn primary wide" data-act="edit">Редагувати</button>
       ${p.fatherId && byId.has(p.fatherId) ? '' : '<button class="btn" data-act="father">＋ Батько</button>'}
@@ -1705,33 +1812,40 @@ function renderPanel() {
       <button class="btn" data-act="spouse">＋ ${spouseWord}</button>
       <button class="btn" data-act="child">＋ Дитина</button>
     </div>`}
+    <div class="view-actions">
+      ${!focus && !compare ? `<button class="btn wide" data-act="pin">${lineRoot === p.id ? 'Прибрати акцент' : 'Пряма лінія від цієї людини'}</button>` : ''}
+      <button class="btn" data-act="focus">🌳 Дерево предків</button>
+      <button class="btn" data-act="lineage">⬆ Виділити предків</button>
+      <button class="btn" data-act="relate">🔗 Зв'язок з…</button>
+      <button class="btn" data-act="relate-filter">🔗 Зв'язок + фільтр</button>
+    </div>
     ${readOnly() ? '' : '<div class="p-delete"><button class="link danger" data-act="delete">Видалити людину</button></div>'}
     </details></div>
     <div class="person-tabs" role="tablist" aria-label="Інформація про людину">
-      <button role="tab" data-person-tab="description">Опис</button>
-      <button role="tab" data-person-tab="documents">Документи <small>${listField(p.documents).length + legacySources(p).length + mapDocumentSuggestions(p).length}</small></button>
-      <button role="tab" data-person-tab="places">Місця <small>${listField(p.places).length + candidateHouses(p).length}</small></button>
+      <button role="tab" id="tab-description" aria-controls="section-description" data-person-tab="description">Біографія</button>
+      <button role="tab" id="tab-documents" aria-controls="section-documents" data-person-tab="documents">Документи <small>${documentGroups(p).length + candidateDocs(p).length}</small></button>
+      <button role="tab" id="tab-places" aria-controls="section-places" data-person-tab="places">Місця <small>${listField(p.places).length + candidateHouses(p).length}</small></button>
     </div>
-    <section class="person-section" role="tabpanel" aria-label="Опис" data-person-section="description">
+    <section class="person-section" role="tabpanel" id="section-description" aria-labelledby="tab-description" data-person-section="description">
     ${compareDetails(p)}
-    ${p.summary ? `<div class="person-summary">${p.summary.split(/\n+/).filter(Boolean).map(t=>`<p class="${t.startsWith('Розбіжність')?'discrepancy':''}">${esc(t)}</p>`).join('')}</div>` : ''}
+    <h3 class="pc-title">Біографія</h3>
+    ${p.summary ? `<div class="person-summary">${p.summary.split(/\n+/).filter(Boolean).map(t=>t.startsWith('Розбіжність')?`<p class="discrepancy">${esc(t)}</p>`:isHypothesis(t)?`<p class="is-hypothesis">${badge('hypothesis','Припущення')} ${esc(t)}</p>`:`<p>${esc(t)}</p>`).join('')}</div>` : ''}
     <dl class="facts">
       ${fact('Народження', p.birthDate, p.birthPlace)}
       ${fact('Смерть', p.deathDate, p.deathPlace)}
-      ${fact('Рід занять', p.occupation)}
-      ${fact('Контакти', p.contacts)}
+      ${fact('Рід занять', '', p.occupation)}
+      ${fact('Контакти', '', p.contacts)}
     </dl>
-
+    ${personStory(p)}
     <div class="rel">
       ${section('Батьки', parents)}
       ${section('Подружжя', spouses)}
       ${section('Діти', children)}
       ${section('Брати й сестри', sibs)}
     </div>
-    ${personStory(p)}
     </section>
-    <section class="person-section" role="tabpanel" aria-label="Документи" data-person-section="documents" hidden>${personTab === 'documents' ? documentSection(p) : ''}</section>
-    <section class="person-section" role="tabpanel" aria-label="Місця" data-person-section="places" hidden>${personTab === 'places' ? placeSection(p) : ''}</section>
+    <section class="person-section" role="tabpanel" id="section-documents" aria-labelledby="tab-documents" data-person-section="documents" hidden>${personTab === 'documents' ? documentSection(p) : ''}</section>
+    <section class="person-section" role="tabpanel" id="section-places" aria-labelledby="tab-places" data-person-section="places" hidden>${personTab === 'places' ? placeSection(p) : ''}</section>
     `;
   if(openRecords.length) for(const record of panel.querySelectorAll('.doc-item')){
     record.open=openRecords.includes(record.dataset.recordIndex);
@@ -1741,19 +1855,54 @@ function renderPanel() {
   showPersonTab(personTab);
 }
 
+/* ---------------- збільшення скану ---------------- */
+const SCAN_ZOOM = [1, 1.5, 2, 3, 4, 6];
+let scanState = null;
+function renderScan() {
+  const { full, fragment, crop, whole, zoom } = scanState;
+  const mark = whole && crop && !fragment ? `<i class="scan-mark" style="left:${100*crop.x/crop.W}%;top:${100*crop.y/crop.H}%;width:${100*crop.w/crop.W}%;height:${100*crop.h/crop.H}%"></i>` : '';
+  const picture = whole ? scanMarkup(full, null, 'Повний скан документа', false) : scanMarkup(fragment || full, fragment ? null : crop, 'Фрагмент документа', false);
+  $('#scanStage').innerHTML = `<div class="scan-zoom" style="width:${zoom*100}%">${picture}${mark}</div>`;
+  $('#scanZoomValue').textContent = Math.round(zoom*100) + '%';
+  $('#scanMode').hidden = !(full && (fragment || crop));
+  $('#scanMode').textContent = whole ? 'Фрагмент' : 'Увесь аркуш';
+}
+function openScan(link) {
+  const d = link.dataset;
+  const fragment = d.scanFragment || '', crop = Review.crop(d.scanCrop), full = d.scanFull || '';
+  scanState = { full, fragment, crop, whole: !(fragment || crop), zoom: 1 };
+  $('#scanCaption').textContent = d.scanCaption || '';
+  $('#scanSource').hidden = !d.scanSource;
+  if (d.scanSource) $('#scanSource').href = d.scanSource;
+  renderScan();
+  $('#scanDialog').showModal();
+  $('#scanStage').scrollTop = $('#scanStage').scrollLeft = 0;
+}
+function zoomScan(step) {
+  if (!scanState) return;
+  const at = SCAN_ZOOM.indexOf(scanState.zoom);
+  scanState.zoom = SCAN_ZOOM[Math.max(0, Math.min(SCAN_ZOOM.length - 1, at + step))];
+  renderScan();
+}
+$('#scanZoomIn').onclick = () => zoomScan(1);
+$('#scanZoomOut').onclick = () => zoomScan(-1);
+$('#scanMode').onclick = () => { scanState.whole = !scanState.whole; scanState.zoom = 1; renderScan(); };
+$('#scanStage').onclick = () => { if (scanState) { scanState.zoom = scanState.zoom === 1 ? 3 : 1; renderScan(); } };
+
+$('#panelBody').addEventListener('keydown', (e) => {
+  const tab = e.target.closest('[data-person-tab]');
+  if (!tab || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  const tabs = [...$('#panelBody').querySelectorAll('[data-person-tab]')];
+  const next = tabs[(tabs.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  e.preventDefault();
+  next.focus();
+  next.click();
+});
 $('#panelBody').addEventListener('click', async (e) => {
   const scan=e.target.closest('[data-scan-view]');
   if(scan){
     e.preventDefault();
-    const dlg=$('#scanDialog'), frame=scan.firstElementChild.cloneNode(true);
-    dlg.querySelector('.scan-zoom, img')?.remove();
-    frame.className='scan-zoom';
-    const img=frame.querySelector('img');
-    img.loading='eager';
-    dlg.append(frame);
-    frame.addEventListener('click',()=>frame.classList.toggle('enlarged'));
-    dlg.showModal();
-    dlg.scrollTop=dlg.scrollLeft=0;
+    openScan(scan);
     return;
   }
   const tab = e.target.closest('[data-person-tab]');
@@ -1881,11 +2030,12 @@ const recordFields = {
   documents: [['title','Назва / тип документа'],['reference','Архів, фонд, опис, справа, аркуш / акт'],['url','Посилання на оригінал'],['image','Пряме посилання на скан / зображення'],['locator','Де саме згадка: сторінка, рядок, колонка'],['crop','Координати фрагмента: x,y,ширина,висота,ширина оригіналу,висота оригіналу (пікселі)'],['fragment','Посилання на готовий вирізаний фрагмент (необов’язково)'],['transcription','Повний текст оригіналу'],['translation','Повний переклад українською'],['evidence','Що саме запис доводить для цієї людини'],['status','Статус перевірки']],
   places: [['houseId','Будинок із карти Городка 1879'],['title','Місце / адреса'],['period','Період або дата згадки'],['lat','Широта'],['lng','Довгота'],['radius','Радіус похибки, м'],['evidence','Звідки відомо, що ця людина тут була'],['status','Статус зв’язку']]
 };
-function addRecord(type, record = {}) {
+function addRecord(type, record = {}, existing = false) {
   const region = $('#edit-'+type+'-list');
   const el = document.createElement('details');
   el.open=!record.title;
   el.className='record-editor';
+  if (existing) el.original = record;
   el.innerHTML='<div class="record-editor-head"><b>'+ (type==='documents'?'Документ':'Місце')+'</b><button type="button" class="link danger" data-remove-record>Вилучити</button></div>' +
     recordFields[type].map(([key,label]) => {
       const val = esc(record[key] ?? '');
@@ -1915,6 +2065,21 @@ function updateHouseFields(el) {
     if(h) field.value=h[k];
   }
 }
+// Перезбереження форми не має змінювати незайманий запис: від його точного вмісту залежать підтвердження.
+function mergeRecord(original, fields) {
+  if (!original) return fields;
+  const out = { ...original };
+  const text = v => String(v).replace(/\r\n?/g, '\n').trim();
+  const sameHouse = original.houseId != null && String(original.houseId) === fields.houseId;
+  for (const [key, value] of Object.entries(fields)) {
+    const old = original[key];
+    if (old != null && text(old) === text(value)) continue;
+    if (old == null && (value === '' || (sameHouse && ['title', 'lat', 'lng', 'radius'].includes(key)))) continue;
+    if (key === 'status' && value === 'review' && old !== 'confirmed') continue;
+    if (value === '') delete out[key]; else out[key] = value;
+  }
+  return out;
+}
 function editorRecords(type) {
   return [...$('#edit-'+type+'-list').querySelectorAll('.record-editor')].map(el=>{
     const r=Object.fromEntries([...el.querySelectorAll('[data-field]')].map(x=>[x.dataset.field,x.value.trim()]));
@@ -1923,7 +2088,7 @@ function editorRecords(type) {
       const h=houseCatalog.find(h=>h.id===r.houseId);
       if(h) r.title ||= 'Городок, '+h.title;
     }
-    return r;
+    return mergeRecord(el.original, r);
   }).filter(r=>Object.entries(r).some(([k,v])=>k!=='status' && v));
 }
 function validateRecords(type, records) {
@@ -1957,8 +2122,8 @@ $('#import-map-places').onclick=()=>{
   }
 };
 $('#import-old-sources').onclick=()=>{
-  const current=new Set(editorRecords('documents').map(d=>webURL(d.url)));
-  for (const d of [...legacySources(editing || {}), ...mapDocumentSuggestions(editing || {})]) if(!current.has(d.url)) { addRecord('documents',d); current.add(d.url); }
+  const current=new Set(editorRecords('documents').map(d=>urlKey(d.url)));
+  for (const d of [...legacySources(editing || {}), ...mapDocumentSuggestions(editing || {})]) if(!current.has(urlKey(d.url))) { addRecord('documents',d); current.add(urlKey(d.url)); }
 };
 form.addEventListener('click', e=>{
   const b=e.target.closest('[data-remove-record]');
@@ -1996,7 +2161,7 @@ function openEditor(p, preset = {}, title) {
   form.reset();
   for (const key of ['documents','places']) {
     $('#edit-'+key+'-list').replaceChildren();
-    for (const item of listField(src[key])) addRecord(key,item);
+    for (const item of listField(src[key])) addRecord(key,item,true);
   }
   $('#import-old-sources').hidden = !(legacySources(src).length || mapDocumentSuggestions(src).length);
   $('#import-map-places').hidden = !candidateHouses(src).length;

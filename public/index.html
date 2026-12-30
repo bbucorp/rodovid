@@ -278,7 +278,18 @@
     </div>
   </div>
 
-  <dialog id="scanDialog" class="scan-dialog"><form method="dialog"><button class="btn">Закрити ×</button></form><img alt="Скан документа"></dialog>
+  <dialog id="scanDialog" class="scan-dialog" aria-label="Збільшений скан документа">
+    <form method="dialog" class="scan-bar">
+      <button type="button" class="btn" id="scanZoomOut" aria-label="Зменшити">−</button>
+      <span id="scanZoomValue" role="status">100%</span>
+      <button type="button" class="btn" id="scanZoomIn" aria-label="Збільшити">＋</button>
+      <button type="button" class="btn" id="scanMode" hidden>Увесь аркуш</button>
+      <a class="btn" id="scanSource" target="_blank" rel="noopener noreferrer">Архів ↗</a>
+      <button class="btn scan-close">Закрити ×</button>
+    </form>
+    <div id="scanStage" class="scan-stage"></div>
+    <p id="scanCaption" class="scan-caption"></p>
+  </dialog>
   <div id="toast" class="toast" hidden></div>
   <script src="config.js"></script>
   <script src="review.js"></script>
