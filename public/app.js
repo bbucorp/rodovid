@@ -1274,11 +1274,13 @@ function syncGenRail() {
 
 // Мінікарта: усе дерево в мініатюрі з рамкою видимої області; клік або перетягування — перехід.
 const minimap = { el: $('#minimap'), base: null, sx: 1, sy: 1, ox: 0, oy: 0, w: 0, h: 0 };
-function drawMinimapBase(direct, root, relNodes, kinNodes) {
+function drawMinimapBase(direct, root, relNodes, kinNodes, list = people) {
+  // Під час рендеру people — лише видимі; зберігаємо їх для перемальовування при зміні розміру.
+  minimap.args = [direct, root, relNodes, kinNodes, list];
   const el = minimap.el;
   if (!el || PRINT || !layout || !el.getContext) return;
   const big = layout.width > viewport.clientWidth * 1.6 || layout.height > viewport.clientHeight * 1.6;
-  el.hidden = !big || !people.length;
+  el.hidden = !big || !list.length;
   if (el.hidden) return;
   const dpr = window.devicePixelRatio || 1;
   const w = el.clientWidth || 220, h = el.clientHeight || 64;
@@ -1300,7 +1302,7 @@ function drawMinimapBase(direct, root, relNodes, kinNodes) {
   const tones = { other: color('--mm-card', '#c9c3b8'), direct: color('--mm-direct', '#16705c'), mark: color('--mm-mark', '#b57824') };
   const cw = Math.max(1, CW * minimap.sx), ch = Math.max(1.5, CH * minimap.sy);
   const layers = [[], [], []];
-  for (const p of people) {
+  for (const p of list) {
     const q = layout.pos.get(p.id);
     if (!q) continue;
     const end = relation && (p.id === relation.a || p.id === relation.b);
@@ -1369,6 +1371,21 @@ function kinPathTo(from, to) {
 function scheduleView() {
   if (PRINT || navState.frame) return;
   navState.frame = requestAnimationFrame(() => { navState.frame = 0; applyView(); }) || 0;
+}
+
+// Поворот iPad/телефона чи зміна вікна: та сама точка дерева лишається в центрі, мінікарта — чіткою.
+if (!PRINT && typeof ResizeObserver !== 'undefined') {
+  let last = null;
+  new ResizeObserver(() => {
+    const w = viewport.clientWidth, h = viewport.clientHeight;
+    if (last && layout && (last.w !== w || last.h !== h)) {
+      view.x += (w - last.w) / 2;
+      view.y += (h - last.h) / 2;
+    }
+    last = { w, h };
+    if (layout && minimap.args) drawMinimapBase(...minimap.args);
+    scheduleView();
+  }).observe(viewport);
 }
 
 function applyView(animate) {
