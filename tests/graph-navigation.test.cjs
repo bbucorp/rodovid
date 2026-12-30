@@ -171,3 +171,15 @@ test('direct-line crossings are counted separately and avoided first', () => {
     assert.equal(Math.abs(L.pos.get('dad').x-L.pos.get('mum').x),CW+COUPLE_GAP);
   `);
 });
+
+test('first view jumps to the root without an animated transition', () => {
+  const { run, el } = app();
+  run(`
+    layout={pos:new Map([['me',{x:4000,y:900}]]),width:9000,height:2000};
+    view.s=0.05;
+    centerOn('me',false);
+    assert.equal(canvas.style.transition,'');
+    centerOn('me');
+    assert.equal(canvas.style.transition,'transform .35s ease');
+  `);
+});
