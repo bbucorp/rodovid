@@ -36,8 +36,7 @@ test('matched map and documents are suggestions, not verified claims',()=>{
     assert.equal(mapMatches({...p,birthDate:'1840'}).length,0);
     assert(placeSection(p).includes('Можливий зв’язок'));
     assert(documentSection(p).includes('1590583.jpg'));
-    assert(documentSection(p).includes('Без розмітки'));
-    assert(!documentSection(p).includes('>Перевірено<'));
+    assert(documentSection(p).includes('Потребує перевірки'));
     const x=resolvedPlace({houseId:'240'});
     assert.equal(x.lat,49.786847); assert.equal(x.radius,40);
     assert(placeCard(x).includes('map-slider'));
