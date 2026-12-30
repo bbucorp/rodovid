@@ -1,19 +1,144 @@
+/*
+  Родовід — спільна дизайн-система.
+  Живе на початку style.css (експорт HTML/PDF інлайнить лише цей файл).
+  Нові стилі використовують токени --ds-*; старі змінні (--bg, --accent, --muted …)
+  зведені до токенів, тож наявний CSS отримує ту саму палітру.
+  Контраст тексту — щонайменше WCAG AA (4.5:1).
+*/
 :root {
-  --bg: #f7f6f3;
-  --card: #ffffff;
-  --text: #1f2328;
-  --muted: #7a7f87;
-  --line: #d4d1ca;
-  --border: #e7e4de;
-  --accent: #2f5d50;
-  --accent-soft: #e6efea;
-  --male: #6d8fb3;
-  --female: #c98a9b;
-  --danger: #c0473a;
-  --radius: 16px;
-  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.06);
-  --top: calc(60px + env(safe-area-inset-top));
+  /* Поверхні */
+  --ds-surface-page: #f7f6f3;
+  --ds-surface-raised: #ffffff;
+  --ds-surface-sunken: #f0eee9;
+  --ds-surface-input: #fbfaf8;
+  --ds-surface-overlay: rgba(20, 20, 20, .28);
+
+  /* Текст */
+  --ds-text: #1f2328;
+  --ds-text-muted: #5f646b;        /* 5.5:1 на page, 6:1 на білому */
+  --ds-text-on-accent: #ffffff;
+
+  /* Межі та лінії */
+  --ds-border: #e7e4de;
+  --ds-border-strong: #d4d1ca;
+  --ds-line: #d4d1ca;
+
+  /* Акцент (бренд) */
+  --ds-accent: #2f5d50;            /* 7.5:1 з білим */
+  --ds-accent-strong: #164f43;
+  --ds-accent-hover: #26503f;
+  --ds-accent-soft: #e6efea;
+  --ds-lineage: #16705c;           /* пряма лінія в графі */
+
+  /* Стать: фон аватара + чорнило (≥5:1) + маркер */
+  --ds-male: #6d8fb3;
+  --ds-male-soft: #e7edf4;
+  --ds-male-ink: #44668c;
+  --ds-female: #c98a9b;
+  --ds-female-soft: #f5e9ec;
+  --ds-female-ink: #944860;
+  --ds-neutral-soft: #efece6;
+  --ds-neutral-ink: #6b665c;
+
+  /* Статуси */
+  --ds-danger: #c0473a;
+  --ds-success: #2f8a4f;
+  --ds-success-soft: #e5f4ea;
+  --ds-warning: #805718;
+  --ds-warning-soft: #fff2d9;
+  --ds-selected: #b57824;          /* обведення вибраної картки (не текст) */
+  --ds-spouse: #c94b5a;
+
+  /* Типографіка */
+  --ds-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --ds-font-serif: Georgia, "Times New Roman", serif;
+  --ds-text-xs: 12px;
+  --ds-text-sm: 13px;
+  --ds-text-md: 15px;
+  --ds-text-base: 16px;
+  --ds-text-lg: 19px;
+  --ds-text-xl: 22px;
+  --ds-weight-medium: 550;
+  --ds-weight-bold: 650;
+  --ds-leading: 1.45;
+
+  /* Відступи (крок 4px) */
+  --ds-space-1: 4px;
+  --ds-space-2: 8px;
+  --ds-space-3: 12px;
+  --ds-space-4: 16px;
+  --ds-space-5: 20px;
+  --ds-space-6: 24px;
+  --ds-space-8: 32px;
+
+  /* Радіуси */
+  --ds-radius-sm: 8px;
+  --ds-radius-md: 12px;
+  --ds-radius-lg: 16px;
+  --ds-radius-xl: 22px;
+  --ds-radius-pill: 999px;
+
+  /* Тіні */
+  --ds-shadow-sm: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.06);
+  --ds-shadow-md: 0 10px 40px rgba(0,0,0,.14);
+  --ds-shadow-lg: 0 20px 60px rgba(0,0,0,.2);
+
+  /* Контроли */
+  --ds-control-h: 40px;
+  --ds-control-h-sm: 36px;
+  --ds-touch-min: 44px;            /* мінімальна сенсорна ціль */
+  --ds-focus-ring: 3px solid var(--ds-accent);
+  --ds-duration: .15s;
+
+  /* Шари (z-index): граф < плаваючі панелі < картка < модалки < тост */
+  --ds-z-canvas-ui: 12;
+  --ds-z-bars: 15;
+  --ds-z-topbar: 20;
+  --ds-z-panel: 30;
+  --ds-z-floating: 35;             /* панелі режимів, які мають лишатися досяжними над карткою */
+  --ds-z-modal: 40;
+  --ds-z-toast: 50;
+
+  /* Сумісність зі старими змінними style.css */
+  --bg: var(--ds-surface-page);
+  --card: var(--ds-surface-raised);
+  --text: var(--ds-text);
+  --muted: var(--ds-text-muted);
+  --line: var(--ds-line);
+  --border: var(--ds-border);
+  --accent: var(--ds-accent);
+  --accent-soft: var(--ds-accent-soft);
+  --male: var(--ds-male);
+  --female: var(--ds-female);
+  --danger: var(--ds-danger);
+  --radius: var(--ds-radius-lg);
+  --shadow: var(--ds-shadow-sm);
 }
+
+/* ---------- Стани інтерактивних елементів ---------- */
+/* Кільце фокуса лише для клавіатури; !important — бо старі правила ставлять outline:none на поля. */
+:focus-visible { outline: var(--ds-focus-ring) !important; outline-offset: 2px; }
+:where(input, select, textarea):focus-visible { outline-offset: 0; border-color: var(--ds-accent); }
+
+:where(.btn, .icon-btn) { transition: background-color var(--ds-duration), border-color var(--ds-duration), color var(--ds-duration); }
+:where(.btn, .icon-btn):hover:not(:disabled) { border-color: var(--ds-border-strong); background-color: var(--ds-surface-page); }
+.btn.primary:hover:not(:disabled) { background-color: var(--ds-accent-hover); border-color: var(--ds-accent-hover); }
+:where(.btn, .icon-btn):disabled, :where(.btn, .icon-btn)[aria-disabled="true"] { opacity: .45; cursor: default; }
+:where(.btn, .icon-btn).active, :where(.btn, .icon-btn)[aria-pressed="true"] {
+  background-color: var(--ds-accent); border-color: var(--ds-accent); color: var(--ds-text-on-accent);
+}
+
+/* Текст, доступний лише для читачів екрана */
+.ds-sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+
+:root { --top: calc(60px + env(safe-area-inset-top)); }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
