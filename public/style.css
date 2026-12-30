@@ -724,3 +724,35 @@ p.is-hypothesis { border-left: 3px dashed #a993cf; padding-left: 12px; }
   font-family:Arial,"Segoe UI Symbol",sans-serif;
 }
 .relating #links text.spouse-heart:not(.rel) { opacity:.35; }
+
+
+/* ---------- Шари плаваючих панелей (UI-3) ---------- */
+/* Панелі режимів («Дерево предків», «Зв'язок») мають лишатися досяжними, коли відкрита картка людини. */
+:root { --ds-panel-w: min(540px, calc(100vw - 24px)); }
+.focus-bar, .relation-bar { z-index: var(--ds-z-floating); }
+@media (min-width: 701px) {
+  html:has(#panel:not([hidden])) .focus-bar { max-width: calc(100vw - var(--ds-panel-w) - 36px); }
+  html:has(#panel:not([hidden])) .relation-bar {
+    left: 12px; transform: none; flex-wrap: wrap; border-radius: var(--ds-radius-lg);
+    max-width: calc(100vw - var(--ds-panel-w) - 36px);
+  }
+  html:has(#panel:not([hidden])) #relationText { flex: 1 1 160px; }
+}
+@media (max-width: 700px) {
+  /* Не перекривати кнопки масштабу праворуч унизу. */
+  .relation-bar { left: 12px; transform: none; max-width: calc(100vw - 80px); }
+  /* Коли відкрита картка-аркуш, панель режиму стоїть угорі, а аркуш коротшає під неї. */
+  html:has(#panel:not([hidden])) .relation-bar { top: calc(var(--top) + 10px); bottom: auto; max-width: calc(100vw - 24px); }
+  html:has(#focusBar:not([hidden])):has(#panel:not([hidden])) .relation-bar { top: calc(var(--top) + 66px); }
+  html:has(#panel:not([hidden])):is(:has(#focusBar:not([hidden])), :has(#relationBar:not([hidden]))) .panel {
+    max-height: calc(100dvh - var(--top) - var(--ds-mode-bars-h, 72px));
+  }
+  html:has(#focusBar:not([hidden])):has(#relationBar:not([hidden])):has(#panel:not([hidden])) { --ds-mode-bars-h: 190px; }
+  html:has(#relationBar:not([hidden])):has(#panel:not([hidden])) { --ds-mode-bars-h: 130px; }
+}
+
+/* ---------- Пошук: клавіатура ---------- */
+.search-results button[aria-selected="true"] { background: var(--ds-accent-soft); }@media (max-width: 700px) {
+  .focus-bar { flex-wrap: wrap; border-radius: var(--ds-radius-lg); gap: 6px; padding: 8px 10px 8px 14px; }
+  #focusText { flex: 1 1 100%; overflow-wrap: anywhere; }
+}
