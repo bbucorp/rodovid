@@ -1522,14 +1522,14 @@ function fit(animate = true) {
   applyView(animate);
 }
 
-function centerOn(id) {
+function centerOn(id, animate = true) {
   const p = layout && layout.pos.get(id);
   if (!p) return;
   const vw = availableWidth(), vh = viewport.clientHeight;
   view.s = Math.max(view.s, 0.7);
   view.x = vw / 2 - (p.x + CW / 2) * view.s;
   view.y = vh / 2 - (p.y + CH / 2) * view.s;
-  applyView(true);
+  applyView(animate);
 }
 
 function zoomAt(factor, px, py) {
@@ -1566,7 +1566,8 @@ async function load() {
       if (PRINT) preparePrint();
       else {
         fit(false);
-        if (lineRoot && view.s < 0.35) centerOn(lineRoot);
+        // Перший кадр — одразу на корені, без анімованого переходу від загального плану.
+        if (lineRoot && view.s < 0.35) centerOn(lineRoot, false);
       }
     }
   } catch (e) {
