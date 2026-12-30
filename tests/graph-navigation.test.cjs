@@ -148,3 +148,26 @@ test('default blood scope stops at third cousins by canonical degree; +N expands
     setFamilyMode('blood-spouses-all');assert.equal($('#treeCount').textContent,'17 / 17');
   `);
 });
+
+test('direct-line crossings are counted separately and avoided first', () => {
+  const { run } = app();
+  run(`
+    people=[person('gf',{spouseIds:['gm']}),person('gm',{gender:'F',spouseIds:['gf']}),
+      person('mf',{spouseIds:['mm']}),person('mm',{gender:'F',spouseIds:['mf']}),
+      person('dad',{fatherId:'gf',motherId:'gm',spouseIds:['mum'],birthDate:'1970'}),
+      person('u1',{fatherId:'gf',motherId:'gm',birthDate:'1960',spouseIds:['w1']}),person('w1',{gender:'F',spouseIds:['u1']}),
+      person('u2',{fatherId:'gf',motherId:'gm',birthDate:'1975'}),
+      person('mum',{gender:'F',fatherId:'mf',motherId:'mm',spouseIds:['dad'],birthDate:'1972'}),
+      person('a1',{gender:'F',fatherId:'mf',motherId:'mm',birthDate:'1965',spouseIds:['h1']}),person('h1',{spouseIds:['a1']}),
+      person('c1',{fatherId:'u1',motherId:'w1'}),person('c2',{fatherId:'h1',motherId:'a1'}),
+      person('me',{fatherId:'dad',motherId:'mum'}),person('sis',{gender:'F',fatherId:'dad',motherId:'mum'})];
+    byId=new Map(people.map(p=>[p.id,p]));
+    window.__layoutBudget=500;
+    const L=computeLayout(ancestorsOf('me',new Set(['me'])),false);
+    assert.equal(typeof L.directCrossings,'number');
+    assert(L.directCrossings<=L.crossings);
+    assert.equal(L.directCrossings,0);
+    // Батько й мати стоять поруч — пряма лінія не перетинає бічних гілок.
+    assert.equal(Math.abs(L.pos.get('dad').x-L.pos.get('mum').x),CW+COUPLE_GAP);
+  `);
+});

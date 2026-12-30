@@ -296,8 +296,9 @@ function computeLayout(direct = new Set(), aligned = false) {
   // Геометрія ліній; px — центр картки по X, py — верх картки.
   function buildEdges(px, py) {
     const paths = [], H = [], V = [];
-    const hs = (y, x1, x2, g) => { if (Math.abs(x2 - x1) > 0.5) H.push({ y, a: Math.min(x1, x2), b: Math.max(x1, x2), g }); };
-    const vs = (x, y1, y2, g) => V.push({ x, a: Math.min(y1, y2), b: Math.max(y1, y2), g });
+    // dir — відрізок належить прямій лінії: перетин із ним штрафується найсильніше.
+    const hs = (y, x1, x2, g, dir = false) => { if (Math.abs(x2 - x1) > 0.5) H.push({ y, a: Math.min(x1, x2), b: Math.max(x1, x2), g, dir }); };
+    const vs = (x, y1, y2, g, dir = false) => V.push({ x, a: Math.min(y1, y2), b: Math.max(y1, y2), g, dir });
     let gi = 0;
     for (const u of units) {
       let detours = 0;
@@ -377,21 +378,22 @@ function computeLayout(direct = new Set(), aligned = false) {
     for (const g of gs) {
       const key = 'g' + gi++;
       const { parents, children, ox, busY } = g;
+      const dir = children.some((c) => direct.has(c));
       let trunk;
       if (g.sameUnit) {
         const y0 = py(parents[0]) + CH / 2;
         trunk = `M${ox} ${y0}V${busY}`;
-        vs(ox, y0, busY, key);
+        vs(ox, y0, busY, key, dir);
       } else {
-        parents.forEach((id) => { vs(px(id), py(id) + CH, busY, key); hs(busY, px(id), ox, key); });
+        parents.forEach((id) => { vs(px(id), py(id) + CH, busY, key, dir); hs(busY, px(id), ox, key, dir); });
       }
       if (g.sameUnit) paths.push({ d: trunk, ids: parents, children });
       // Окремий відрізок від кожного з батьків — щоб можна було підсвітити лише одного.
       else parents.forEach((id) => paths.push({ d: `M${px(id)} ${py(id) + CH}V${busY}H${ox}`, ids: parents, children, via: id }));
       for (const c of children) {
         paths.push({ d: `M${ox} ${busY}H${px(c)}V${py(c)}`, ids: [...parents, c], child: c });
-        hs(busY, ox, px(c), key);
-        vs(px(c), busY, py(c), key);
+        hs(busY, ox, px(c), key, direct.has(c));
+        vs(px(c), busY, py(c), key, direct.has(c));
       }
     }
     return { paths, H, V };
@@ -401,11 +403,12 @@ function computeLayout(direct = new Set(), aligned = false) {
   // Лінії групуються за смугами висоти, тож порівнюються лише ті, що можуть перетнутись.
   const rowY = (id) => gen.get(id) * (CH + ROW_GAP);
   const BAND = (CH + ROW_GAP) / 2;
-  let lastCross = 0;
+  let lastCross = 0, lastDirectCross = 0;
+  const DIRECT_CROSS = 8; // перетин прямої лінії «коштує» як 8 звичайних
   function score() {
     const { H, V } = buildEdges(cx, rowY);
     const hb = new Map();
-    let cross = 0, len = 0;
+    let cross = 0, dcross = 0, len = 0;
     for (const h of H) {
       len += h.b - h.a;
       const k = Math.floor(h.y / BAND);
@@ -415,21 +418,22 @@ function computeLayout(direct = new Set(), aligned = false) {
     for (const v of V) {
       for (let k = Math.floor(v.a / BAND); k <= Math.floor(v.b / BAND); k++) {
         const list = hb.get(k);
-        if (list) for (const h of list) if (h.g !== v.g && v.x > h.a + 1 && v.x < h.b - 1 && h.y > v.a + 1 && h.y < v.b - 1) cross++;
+        if (list) for (const h of list) if (h.g !== v.g && v.x > h.a + 1 && v.x < h.b - 1 && h.y > v.a + 1 && h.y < v.b - 1) { cross++; if (h.dir || v.dir) dcross++; }
       }
     }
     for (const list of hb.values()) for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
       const p = list[i], q = list[j];
-      if (p.g !== q.g && Math.abs(p.y - q.y) < 2 && Math.min(p.b, q.b) - Math.max(p.a, q.a) > 1) cross++;
+      if (p.g !== q.g && Math.abs(p.y - q.y) < 2 && Math.min(p.b, q.b) - Math.max(p.a, q.a) > 1) { cross++; if (p.dir || q.dir) dcross++; }
     }
     lastCross = cross;
+    lastDirectCross = dcross;
     let mainSpan = 0;
     for (const id of direct) {
       if (!unitOf.has(id)) continue;
       const x = parentX(id);
       if (x !== null) mainSpan += Math.abs(cx(id) - x);
     }
-    return cross * 100000 + len + mainSpan * 2 + inversions() * 3000;
+    return (cross + dcross * (DIRECT_CROSS - 1)) * 100000 + len + mainSpan * 2 + inversions() * 3000;
   }
   // Брати й сестри бажано від старшого до молодшого (невідомий рік — без штрафу).
   function inversions() {
@@ -493,14 +497,16 @@ function computeLayout(direct = new Set(), aligned = false) {
     const es = gapEdges.get(gap);
     if (!es) return 0;
     let spread = 0;
-    const arr = es.map(([ps, c]) => {
+    const arr = [];
+    for (const [ps, c] of es) {
       let pa = 0;
       for (const q of ps) pa += slot.get(q);
       pa /= ps.length;
       const y = slot.get(c);
       spread += Math.abs(pa - y) * (direct.has(c) ? 3 : 1);
-      return [pa, y];
-    });
+      // Ребро прямої лінії входить кілька разів: кожен його перетин рахується як DIRECT_CROSS звичайних.
+      for (let k = direct.has(c) ? DIRECT_CROSS : 1; k > 0; k--) arr.push([pa, y]);
+    }
     arr.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     return countCross(arr) * 1000 + spread;
   }
@@ -815,7 +821,7 @@ function computeLayout(direct = new Set(), aligned = false) {
   }
 
   const cost = tree.length > 2 ? score() : 0;
-  return { pos, paths, labels, width: maxX + PAD, height: maxY + PAD, cost, crossings: lastCross, mirrorH, isolated: isolated.map((p) => p.id), aligned, alignmentError };
+  return { pos, paths, labels, width: maxX + PAD, height: maxY + PAD, cost, crossings: lastCross, directCrossings: lastDirectCross, mirrorH, isolated: isolated.map((p) => p.id), aligned, alignmentError };
 }
 
 /* ---------------- фонове уточнення розкладки ---------------- */
@@ -863,8 +869,10 @@ function getLayoutWorker() {
       if (key !== layoutKey || !baseLayout) return;
       L.deep = true;
       L.pos = new Map(L.pos);
-      const fewerCrossings = L.crossings < baseLayout.crossings ||
-        (L.crossings === baseLayout.crossings && L.cost < baseLayout.cost - 1);
+      // Перетини прямої лінії важать більше (як і в оцінці всередині computeLayout).
+      const weighted = (x) => x.crossings + (x.directCrossings || 0) * 7;
+      const fewerCrossings = weighted(L) < weighted(baseLayout) ||
+        (weighted(L) === weighted(baseLayout) && L.cost < baseLayout.cost - 1);
       const better = L.aligned
         ? L.alignmentError < baseLayout.alignmentError - 0.05 ||
           (Math.abs(L.alignmentError - baseLayout.alignmentError) <= 0.05 && fewerCrossings)
