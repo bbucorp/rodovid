@@ -64,6 +64,51 @@ test('saving the editor untouched keeps records byte-equal, so confirmations sur
   assert.deepEqual(run('mergeRecord', place, { houseId: '240', title: 'Городок', lat: '49.7', lng: '23.6', radius: '40', period: '', status: 'review' }), place);
 });
 
+test('biography parser: explanation and archive reference per URL, one source per URL, text untouched', () => {
+  const run = app();
+  const scan = n => `https://archium.tsdial.archives.gov.ua/static/files/100/${n}.jpg`;
+  const fs1 = 'https://www.familysearch.org/ark:/61903/3:1:TEST-0001?view=explore&lang=en';
+  const biography = [
+    'Вступ без джерел.',
+    `ЦДІАЛ України, ф. 201, оп. 4а, спр. 1000, зобр. 12. Село, народження 1890, с. 5, Ivan. ${scan(1)}`,
+    `Власне народження підтверджено. Батьки Петро і Марія, рільники. ${scan(2)} Хресні Іван і Анна.`,
+    `Повторне читання: шлюб 1888 року. ${scan(3)} ; ${fs1}. Це узгоджується з іншими записами.`,
+    '',
+    'ЦДІАЛ України, м. Львів, ф. 201, оп. 4а.',
+    'Спр. 2000, зображення 77, с. 9, праворуч другий рядок, Анна, 1850.',
+    scan(4),
+    'Спр. 2001, зображення 78.',
+    scan(5).replace('https:', 'http:'),
+    '',
+    `Той самий скан ще раз (201/4а/2001 к.78 ${scan(5)}). Окремо FamilySearch DGS 123, зобр.4/9: ${fs1.replace('lang=en', 'lang=uk')}`,
+    'Мапа https://www.google.com/maps/search/?api=1&query=1,2 не є джерелом.'
+  ].join('\n');
+  const p = { id: 'p', biography };
+  const docs = run('legacySources', p);
+  assert.equal(p.biography, biography);
+  assert.deepEqual(docs.map(d => d.url), [scan(1), scan(2), scan(3), fs1, scan(4), scan(5).replace('https:', 'http:')]);
+  const [d1, d2, d3, f, d4, d5] = docs;
+  assert.equal(d1.title, 'ЦДІАЛ 201/4а/1000 · зобр. 12');
+  assert.equal(d1.reference, 'ЦДІАЛ України, ф. 201, оп. 4а, спр. 1000, зобр. 12');
+  assert.match(d1.evidence, /^ЦДІАЛ України.*Ivan\.$/);
+  assert.equal(d2.evidence, 'Власне народження підтверджено. Батьки Петро і Марія, рільники.');
+  assert.equal(d2.title, 'Скан 2');
+  assert.equal(d3.evidence, 'Повторне читання: шлюб 1888 року.');
+  assert.equal(f.evidence, d3.evidence + '\n' + 'Окремо FamilySearch DGS 123, зобр.4/9');
+  assert.equal(f.reference, 'FamilySearch DGS 123, зобр.4/9');
+  assert.equal(f.image, '');
+  assert.equal(d4.evidence, 'Спр. 2000, зображення 77, с. 9, праворуч другий рядок, Анна, 1850.');
+  assert.equal(d4.title, 'ЦДІАЛ 201/4а/2000 · зобр. 77');
+  assert.equal(d5.reference, 'ЦДІАЛ України, м. Львів, ф. 201, оп. 4а, спр. 2001, зображення 78');
+  assert.equal(d5.evidence, 'Спр. 2001, зображення 78.\nТой самий скан ще раз (201/4а/2001 к.78)');
+  // Уже збережений у «Документах» скан не дублюється кандидатом.
+  assert.equal(run('legacySources', { ...p, documents: [{ title: 'Метрика', url: scan(2) }] }).some(d => d.url === scan(2)), false);
+  const html = run('documentSection', p);
+  assert.equal(html.match(/data-scan-view/g).length, 5);
+  assert.match(html, /Пояснення в біографії/);
+  assert.match(html, /Відкрити в архіві ↗/);
+});
+
 test('uncertain dates and hypotheses are labelled, plain ones are not', () => {
   const run = app();
   for (const d of ['бл. 1850', '1850?', '~1850', 'до 1900', '1850–1855', 'близько 1850']) assert.equal(run('isUncertainDate', d), true, d);

@@ -1445,6 +1445,8 @@ function urlKey(v) {
   if (!url) return imageURL(v);
   const u = new URL(url);
   u.protocol = 'https:';
+  if (/(^|\.)familysearch\.org$/i.test(u.hostname) && /^\/ark:/i.test(u.pathname)) { u.search = ''; u.hostname = 'www.familysearch.org'; }
+  u.hash = '';
   return u.href.replace(/\/$/, '');
 }
 const documentKeys = docs => new Set(docs.flatMap(d => [urlKey(d.url), urlKey(d.image)]).filter(Boolean));
@@ -1470,22 +1472,81 @@ function resolvedPlace(raw) {
   return { ...raw, title: raw.title || 'Городок, ' + h.title, period: raw.period || h.period,
     lat: h.lat, lng: h.lng, radius: h.radius, mapNote: h.note, mapDescription: h.description };
 }
-function legacySources(p) {
-  const existing = documentKeys(listField(p.documents));
+const archiveHost = /archium|archives\.gov\.ua|archivelviv|familysearch|szukajwarchiwach|geneteka|agad\.gov\.pl|archivinformationsystem/i;
+const archiveName = '(?:ЦДІАЛ|ЦДАВО|ДАЛО|ДАТО|ДАІФО|ДАРО|ДАВО|АУСБУЛО|AGAD)(?:\\s+України)?';
+const archivePart = '[\\wА-яІіЇїЄєҐґ-]+';
+const archiveImage = '(?:,?\\s*(?:зображення|зобр|арк|кадр|к)\\.?\\s*\\d+(?:\\/\\d+)?)?';
+// Шифр справи поруч із посиланням: «ЦДІАЛ України, ф. 201, оп. 4а, спр. 7077, зобр. 118», «ЦДІАЛ 201/4а/7524 кадр126», «FamilySearch DGS 115942060, зобр.203/249».
+const archiveRef = new RegExp(`${archiveName},?\\s*(?:м\\.\\s*[^,]+,\\s*)?(?:ф\\.\\s*${archivePart},?\\s*оп\\.\\s*${archivePart},?\\s*спр\\.\\s*${archivePart}|[РP]?-?\\d+[а-яa-z]?\\/\\d+[а-яa-z]?\\/\\d+[а-яa-z]?)${archiveImage}|FamilySearch\\s+DGS\\s*\\d+${archiveImage}`, 'giu');
+// Фонд, вказаний один раз над списком справ: «ЦДІАЛ України, м. Львів, ф. 201, оп. 4а.»
+const archiveFund = new RegExp(`${archiveName},?\\s*(?:м\\.\\s*[^,]+,\\s*)?ф\\.\\s*${archivePart},?\\s*оп\\.\\s*[\\wА-яІіЇїЄєҐґ]+`, 'giu');
+const archiveCase = new RegExp(`^спр\\.\\s*${archivePart}${archiveImage}`, 'iu');
+// Без назви архіву («201/4а/5703 к.393») — лише для сканів ЦДІАЛ (archium).
+const bareCase = new RegExp(`(?<![\\d/])\\d+\\/\\d+[а-яa-z]?\\/\\d+[а-яa-z]?${archiveImage}`, 'giu');
+function shortReference(ref) {
+  const m = ref.match(/^(\S+?)[\s,].*?ф\.\s*([^\s,]+),?\s*оп\.\s*([^\s,]+),?\s*спр\.\s*([^\s,]+)(?:,?\s*(?:зображення|зобр|арк|кадр|к)\.?\s*(\d+(?:\/\d+)?))?/iu);
+  return m ? `${m[1]} ${m[2]}/${m[3]}/${m[4]}${m[5] ? ' · зобр. ' + m[5] : ''}` : ref;
+}
+const sourceURLs = /https?:\/\/[^\s<>"\]]+/gi;
+const trimURL = s => s.replace(/[.,;:)»]+$/, '');
+const hasWords = s => /[\p{L}\d]/u.test(s);
+// Пояснення до посилання — речення перед ним (після попереднього посилання). Текст біографії не змінюється.
+function sourceContext(before, after, previous = '') {
+  const max = 360;
+  const lines = before.split('\n'), same = lines.at(-1);
+  // URL окремим рядком пояснює рядок над ним; посилання посеред рядка — текст перед ним у тому ж рядку.
+  let text = (hasWords(same) ? same : lines.filter(hasWords).at(-1) || '').replace(/[\s(;,:—–-]+$/, '').trim();
+  // «URL ; URL» — друге посилання стосується того самого речення.
+  if (!hasWords(text) && previous) return previous;
+  if (!hasWords(text)) text = (after.replace(sourceURLs, ' ').match(/^[\s;,.)]*([^\n]*?[.!?…])(?=\s|$)/u)?.[1] || '').trim();
+  text = text.replace(/^[\s.,;:)]+/, '');
+  if ((text.match(/\(/g) || []).length > (text.match(/\)/g) || []).length) text += ')';
+  if (text.length <= max) return text;
+  const sentences = text.split(/(?<=[.!?…»])\s+(?=[«"(\p{Lu}])/u);
+  let out = sentences.pop();
+  while (sentences.length && out.length + sentences.at(-1).length < max) out = sentences.pop() + ' ' + out;
+  return out.length > max + 140 ? '…' + out.slice(-max).replace(/^\S*\s/, '') : out;
+}
+function sourceReference(context, before, sameLine, url) {
+  const own = context.match(archiveRef) || sameLine.match(archiveRef);
+  if (own) return own.at(-1);
+  const item = context.match(archiveCase), fund = before.match(archiveFund);
+  if (item && fund) return `${fund.at(-1)}, ${item[0].replace(/^Спр/, 'спр')}`;
+  const bare = /archium\.tsdial/i.test(url) && (context.match(bareCase) || sameLine.match(bareCase));
+  return bare ? 'ЦДІАЛ ' + bare.at(-1) : '';
+}
+// Витягує з біографії й короткого опису архівні посилання з поясненням і шифром; один URL — одне джерело.
+function biographySources(text) {
   const found = new Map();
-  // Старі посилання з описів показуємо окремо, поки не встановлено конкретний акт/рядок.
-  for (const line of [p.summary, p.biography].filter(Boolean).join('\n').split('\n')) {
-    for (const match of line.matchAll(/https?:\/\/[^\s<>"\]]+/gi)) {
-      const url = webURL(match[0].replace(/[.,;:)]+$/, ''));
-      const key = urlKey(url);
-      if (url && !existing.has(key) && (isScan(url) || /archium|archives\.gov\.ua|familysearch|szukajwarchiwach|geneteka/i.test(url))) {
-        // Один скан — одна картка, але всі рядки опису, що на нього посилаються, лишаються.
-        if (!found.has(key)) found.set(key, { title: sourceLabel(url), url, image: isScan(url) ? url : '', lines: new Set(), status: 'review' });
-        found.get(key).lines.add(line.trim());
-      }
-    }
+  for (const paragraph of String(text || '').split(/\n\s*\n/)) {
+    const matches = [...paragraph.matchAll(sourceURLs)];
+    let previousEnd = 0, previousContext = '';
+    matches.forEach((match, n) => {
+      const url = webURL(trimURL(match[0])), key = urlKey(url);
+      const end = match.index + match[0].length;
+      const before = paragraph.slice(previousEnd, match.index);
+      const after = paragraph.slice(end, matches[n + 1]?.index ?? paragraph.length).split('\n')[0];
+      const sameLine = paragraph.slice(paragraph.lastIndexOf('\n', match.index - 1) + 1, match.index) + after;
+      previousEnd = end;
+      const context = sourceContext(before, after, previousContext);
+      previousContext = context;
+      if (!url || !(isScan(url) || archiveHost.test(new URL(url).hostname))) return;
+      const reference = sourceReference(context, paragraph.slice(0, match.index), sameLine.replace(sourceURLs, ' '), url);
+      if (!found.has(key)) found.set(key, { url, reference: '', contexts: new Set() });
+      const item = found.get(key);
+      if (context) item.contexts.add(context);
+      if (!item.reference && reference) item.reference = reference.replace(/\s+/g, ' ').trim();
+    });
   }
-  return [...found.values()].map(({ lines, ...d }) => ({ ...d, evidence: [...lines].join('\n') }));
+  return [...found.values()].map(({ url, reference, contexts }) => ({
+    title: reference ? shortReference(reference) : sourceLabel(url), url, image: isScan(url) ? url : '', reference,
+    evidence: [...contexts].join('\n'), status: 'review'
+  }));
+}
+function legacySources(p) {
+  // Старі посилання з описів показуємо окремо, поки не встановлено конкретний акт/рядок.
+  const existing = documentKeys(listField(p.documents));
+  return biographySources([p.summary, p.biography].filter(Boolean).join('\n')).filter(d => !existing.has(urlKey(d.url)));
 }
 function personPlaces(p) {
   return listField(p.places).map(resolvedPlace);
@@ -1616,7 +1677,7 @@ function documentLine(p, line, number, total, candidate, shown) {
   return `<div class="doc-line">
     ${total > 1 ? `<h5>Запис ${number} із ${total}: ${esc(title)}</h5>` : ''}
     ${isHypothesis([note, d.title].join(' ')) ? `<p>${badge('hypothesis', 'Припущення — не встановлений факт')}</p>` : ''}
-    ${note && note !== ref ? `<div class="record-label">${candidate ? 'Звідки взято посилання' : 'Що це доводить'}</div><p class="connection">${esc(note)}</p>` : ''}
+    ${note && note !== ref ? `<div class="record-label">${candidate ? (d.contextLabel ? 'Звідки взято посилання' : 'Пояснення в біографії') : 'Що це доводить'}</div><p class="connection">${esc(note)}</p>` : ''}
     ${fields('Де в документі', d.locator)}
     ${scan && !repeated ? `<a class="scan-frame" href="${esc(source || scan)}" data-scan-view data-scan-full="${esc(image)}" data-scan-fragment="${esc(fragment)}" data-scan-crop="${esc(crop ? d.crop : '')}" data-scan-source="${esc(source || '')}" data-scan-caption="${esc([d.locator, d.translation || note].filter(Boolean).join('\n'))}">${scanMarkup(scan, fragment ? null : crop, 'Скан документа: ' + title)}<span>🔍 ${crop || fragment ? 'Збільшити фрагмент' : 'Збільшити скан'}</span></a>` : ''}
     ${d.translation ? fields('Переклад рядка', d.translation) : `<p class="record-empty">${candidate && !note ? 'Посилання наведене в описі без пояснення. Який рядок стосується людини, ще не встановлено.' : 'Конкретний рядок і переклад ще не звірено.'}</p>`}
@@ -1631,7 +1692,7 @@ function documentCard(p, group, { candidate = false, expanded = false } = {}) {
   const links = new Map();
   for (const { d } of group.lines) {
     const { url, image, source } = scanParts(d);
-    if (source) links.set(urlKey(source), [source, /archium|archives|familysearch|szukajwarchiwach|geneteka/i.test(source) ? 'Відкрити в архіві ↗' : 'Відкрити джерело ↗']);
+    if (source) links.set(urlKey(source), [source, archiveHost.test(new URL(source).hostname) ? 'Відкрити в архіві ↗' : 'Відкрити джерело ↗']);
     if (url && webURL(image) && urlKey(image) !== urlKey(url)) links.set(urlKey(image), [image, 'Прямий файл скану ↗']);
   }
   const shown = new Set();
