@@ -807,3 +807,10 @@ p.is-hypothesis { border-left: 3px dashed #a993cf; padding-left: 12px; }
 }
 .print .gen-rail, .print .minimap { display: none !important; }
 #viewport.lod-far .card > .expand { display: block !important; transform: translateX(-50%) scale(2.6); transform-origin: 50% 0; bottom: -10px; box-shadow: none; }
+
+/* ---------- Пошук на телефоні: список на всю ширину під шапкою (UI-3) ---------- */
+@media (max-width: 700px) {
+  .search-results { position: fixed; top: calc(var(--top) + 4px); left: var(--ds-space-2); right: var(--ds-space-2); max-height: 60dvh; z-index: var(--ds-z-modal); }
+  .search-results button { min-height: var(--ds-touch-min); }
+  .search-results button span { white-space: normal; overflow-wrap: anywhere; }
+}
