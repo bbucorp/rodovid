@@ -17,13 +17,13 @@
   const eraAt = (y) => ERAS.find(e => y >= e.from && y < e.to) || ERAS[ERAS.length - 1];
 
   const state = {
-    scope: 'all', colorBy: 'line', flows: true, plan: false, planOpacity: 0.75,
-    year: null, path: null, place: null, playing: false, speed: 1, sheet: false,
+    scope: 'all', surname: '', colorBy: 'line', flows: true, plan: false, planOpacity: 0.75,
+    year: null, path: null, place: null, back: null, playing: false, speed: 1, sheet: false,
   };
   let root = null, el = null, map = null, leafletLoading = null;
   let info = new Map(), peopleRef = null, direct = new Set(), ids = new Set();
-  let surnameColors = new Map();
-  let markers = new Map(), flowLayer = null, planLayer = null;
+  let surnameColors = new Map(), surnameCounts = [];
+  let markers = new Map(), flowLayer = null, routeLayer = null, planLayer = null;
   let current = { places: new Map(), houses: new Map(), flows: [], unplaced: [] };
   let span = { min: 1750, max: NOW };
   let playTimer = 0;
@@ -77,6 +77,9 @@
           </div>
           <button type="button" class="fm-btn fm-more" data-fm="more" aria-expanded="false" aria-label="Шари карти">⚙︎ Шари</button>
           <div class="fm-options">
+            <label class="fm-opt">Прізвище
+              <select data-fm="surname" aria-label="Показати лише прізвище"></select>
+            </label>
             <label class="fm-opt">Колір
               <select data-fm="color" aria-label="Колір позначок"><option value="line">пряма лінія</option><option value="surname">прізвища</option></select>
             </label>
@@ -128,6 +131,7 @@
     map.createPane('plan').style.zIndex = 250;
     map.createPane('flows').style.zIndex = 350;
     flowLayer = L.layerGroup().addTo(map);
+    routeLayer = L.layerGroup().addTo(map);
     map.setView([49.79, 23.65], 11);
     map.on('zoomend', () => { update(); });
   }
@@ -141,6 +145,7 @@
     root = (lineRoot && byId.has(lineRoot)) ? lineRoot : activeFamilyRoot();
     direct = byId.has(root) ? ancestorsOf(root, new Set([root])) : new Set();
     if (state.path && !byId.has(state.path)) state.path = null;
+    if (state.place?.startsWith('person:') && !byId.has(state.place.slice(7))) state.place = null;
     ids = state.path ? ancestorsOf(state.path, new Set([state.path]))
       : state.scope === 'direct' ? new Set(direct)
       : state.scope === 'blood' ? bloodRelativeIds(people, root)
@@ -148,7 +153,10 @@
 
     const counts = new Map();
     for (const p of people) { const k = surnameKey(p); if (k && info.get(p.id).stays.length) counts.set(k, (counts.get(k) || 0) + 1); }
-    surnameColors = new Map([...counts].sort((a, b) => b[1] - a[1]).slice(0, PALETTE.length).map(([k], i) => [k, PALETTE[i]]));
+    surnameCounts = [...counts].sort((a, b) => b[1] - a[1]);
+    surnameColors = new Map(surnameCounts.slice(0, PALETTE.length).map(([k], i) => [k, PALETTE[i]]));
+    if (state.surname && !counts.has(state.surname)) state.surname = '';
+    if (state.surname && !state.path) ids = new Set([...ids].filter(id => surnameKey(byId.get(id)) === state.surname));
 
     const births = [...ids].map(id => info.get(id)).filter(m => m?.birth).map(m => m.birth);
     span = { min: births.length ? Math.floor(Math.min(...births) / 10) * 10 : 1750, max: NOW };
@@ -329,6 +337,73 @@
     }
   }
 
+  /* ---------- маршрут життя людини ---------- */
+  // Послідовні записи в одному селі об'єднуються в одну зупинку.
+  function lifeStops(id) {
+    const stops = [];
+    for (const s of info.get(id).stays) {
+      let last = stops[stops.length - 1];
+      if (!last || last.place !== s.place) stops.push(last = { place: s.place, records: [] });
+      last.records.push(s);
+    }
+    return stops;
+  }
+
+  function drawRoute() {
+    const L = window.L;
+    routeLayer.clearLayers();
+    const id = state.place?.startsWith('person:') ? state.place.slice(7) : null;
+    el.classList.toggle('fm-focused', !!id);
+    if (!id) return;
+    const stops = lifeStops(id);
+    const points = stops.map(s => { const p = P.byPlaceId.get(s.place); return [p.lat, p.lng]; });
+    for (let i = 1; i < points.length; i++)
+      L.polyline(curve(points[i - 1], points[i]), { pane: 'flows', className: 'fm-route', weight: 4 }).addTo(routeLayer);
+    const numbers = new Map();
+    stops.forEach((s, i) => { if (!numbers.has(s.place)) numbers.set(s.place, []); numbers.get(s.place).push(i + 1); });
+    for (const [pid, list] of numbers) {
+      const p = P.byPlaceId.get(pid);
+      const years = stops.filter(s => s.place === pid).flatMap(s => s.records.map(r => r.year)).filter(Boolean);
+      const range = years.length ? (Math.min(...years) === Math.max(...years) ? String(years[0]) : `${Math.min(...years)}–${Math.max(...years)}`) : '';
+      L.marker([p.lat, p.lng], { zIndexOffset: 3000, keyboard: false, interactive: false,
+        icon: L.divIcon({ className: 'fm-icon', iconSize: [0, 0], html: `<span class="fm-stop"><b>${list.join(',')}</b>${esc(p.name)}<small>${range}</small></span>` }) }).addTo(routeLayer);
+    }
+  }
+
+  function fitRoute(id) {
+    const points = lifeStops(id).map(s => { const p = P.byPlaceId.get(s.place); return [p.lat, p.lng]; });
+    if (!points.length) return;
+    const pad = padding();
+    if (phone() && state.sheet) pad.paddingBottomRight = [24, Math.min(map.getSize().y * 0.68, 460) + 20];
+    map.flyToBounds(points, { ...pad, maxZoom: 13, duration: 0.8 });
+  }
+
+  function recordText(record, p) {
+    const f = p.gender === 'F';
+    if (record.kind === 'birth') return f ? 'народилася' : p.gender === 'M' ? 'народився' : 'народження';
+    if (record.kind === 'death') return f ? 'померла' : p.gender === 'M' ? 'помер' : 'смерть';
+    if (record.kind === 'burial') return f ? 'похована' : p.gender === 'M' ? 'похований' : 'поховання';
+    if (record.kind === 'child') return 'народилася дитина: ' + shortName(byId.get(record.child));
+    return 'згадка в записах';
+  }
+
+  function personView(id) {
+    const p = byId.get(id), me = info.get(id), stops = lifeStops(id);
+    const item = (stop, i) => `<li><b>${i + 1}</b><div><strong>${esc(P.byPlaceId.get(stop.place).name)}</strong>${stop.records.map(r => {
+      const house = !me.living && r.house ? ` · №${esc(r.house)}` : '';
+      const estimated = r.kind === 'birth' && me.estimatedBirth || (r.kind === 'death' || r.kind === 'burial') && me.estimatedDeath;
+      return `<span><em>${r.year ? (estimated ? '≈' : '') + r.year : '?'}</em> ${esc(recordText(r, p))}${house}</span>`;
+    }).join('')}</div></li>`;
+    return head(shortName(p), `${fullName(p)} · ${lifeSpan(me)}`, state.back || '') +
+      `<div class="fm-actions">
+        <button type="button" class="fm-btn" data-card="${esc(id)}">📇 Картка</button>
+        <button type="button" class="fm-btn" data-ancestors="${esc(id)}">🧭 Предки</button>
+        <button type="button" class="fm-btn" data-tree="${esc(id)}">🌳 У дереві</button>
+      </div>` +
+      (stops.length ? `<ol class="fm-life">${stops.map(item).join('')}</ol>`
+        : '<p class="fm-hint">У записах немає місць для цієї людини.</p>');
+  }
+
   /* ---------- бічна панель ---------- */
   const lifeSpan = (me) => (me.estimatedBirth ? '≈' : '') + (me.birth || '?') + '–' + (me.living ? '' : (me.estimatedDeath ? '≈' : '') + me.death);
 
@@ -345,7 +420,7 @@
       if (state.year != null && state.year >= axis.min && state.year <= axis.max) bar += `<i class="fm-now" style="left:${x(state.year)}%"></i>`;
     }
     return `<div class="fm-row${present ? '' : ' away'}${direct.has(id) ? ' direct' : ''}">
-      <button type="button" class="fm-person" data-person="${esc(id)}" title="${esc(fullName(p))} — відкрити картку">
+      <button type="button" class="fm-person" data-person="${esc(id)}" title="${esc(fullName(p))} — маршрут життя">
         <span>${esc(shortName(p))}</span><small>${esc(lifeSpan(me))}</small>
       </button>
       <span class="fm-track">${bar}</span>
@@ -390,7 +465,9 @@
     const scroll = body.dataset.key === String(key) ? body.scrollTop : 0;
     body.dataset.key = String(key);
     let html = '';
-    if (key === 'unplaced') {
+    if (key?.startsWith('person:')) {
+      html = personView(key.slice(7));
+    } else if (key === 'unplaced') {
       const list = [...current.unplaced].sort((a, b) => fullName(byId.get(a)).localeCompare(fullName(byId.get(b)), 'uk'));
       const unknown = [...new Set([...ids].flatMap(id => info.get(id)?.unknown || []))];
       html = `${head('Без місця на карті', people_(list.length) + ' без відомостей про місце')}
@@ -435,7 +512,7 @@
     body.scrollTop = scroll;
     const count = new Set([...current.places.values(), ...current.houses.values()].flatMap(m => [...m.keys()])).size;
     const title = key && P.byPlaceId.has(key) ? P.byPlaceId.get(key).name : key?.startsWith('house:') ? 'Городок №' + key.slice(6)
-      : key?.startsWith('flow:') ? 'Переїзди' : key === 'unplaced' ? 'Без місця' : `Місця · ${people_(count)}`;
+      : key?.startsWith('flow:') ? 'Переїзди' : key === 'unplaced' ? 'Без місця' : key?.startsWith('person:') ? shortName(byId.get(key.slice(7))) : `Місця · ${people_(count)}`;
     $q('.fm-grip span').textContent = `${title} ${state.sheet ? '▾' : '▴'}`;
   }
 
@@ -452,6 +529,15 @@
   }
 
   function openPlace(key) {
+    if (key?.startsWith('person:')) {
+      if (!state.place?.startsWith('person:')) state.back = state.place;
+      state.place = key;
+      setSheet(true);
+      el.classList.remove('options-open');
+      $q('[data-fm="more"]').setAttribute('aria-expanded', false);
+      update();
+      return fitRoute(key.slice(7));
+    }
     state.place = key || null;
     if (key) setSheet(true);
     if (key?.startsWith('house:')) {
@@ -558,9 +644,14 @@
     collect();
     drawMarkers();
     drawFlows();
+    drawRoute();
     renderSide();
     renderTime();
     renderLegend();
+    const surnames = $q('[data-fm="surname"]');
+    const options = '<option value="">усі</option>' + surnameCounts.filter(([, n]) => n >= 3).map(([k, n]) => `<option value="${esc(k)}">${esc(k)} (${n})</option>`).join('');
+    if (surnames.dataset.options !== options) { surnames.dataset.options = options; surnames.innerHTML = options; }
+    surnames.value = state.surname;
     if (state.plan) planLayer?.setOpacity(map.getZoom() < 13 ? 0 : state.planOpacity);
     for (const b of el.querySelectorAll('[data-scope]')) b.classList.toggle('active', !state.path && b.dataset.scope === state.scope);
     const path = $q('.fm-path');
@@ -647,10 +738,12 @@
   function onClick(e) {
     const t = e.target.closest('button, [data-fm]');
     if (!t || !el.contains(t)) return;
-    if (t.dataset.scope) { state.scope = t.dataset.scope; state.path = null; return update(); }
+    if (t.dataset.scope) { state.scope = t.dataset.scope; state.path = null; if (state.place?.startsWith('person:')) state.place = null; return update(); }
     if (t.dataset.era) { stop(); const era = ERAS.find(x => x.from === Number(t.dataset.era)); return setYear(Math.min(NOW, Math.round((era.from + Math.min(era.to, NOW)) / 2))); }
     if (t.dataset.place !== undefined) return openPlace(t.dataset.place || null);
-    if (t.dataset.person) { stop(); renderTime(); return void select(t.dataset.person); }
+    if (t.dataset.person) { stop(); return openPlace('person:' + t.dataset.person); }
+    if (t.dataset.card) { stop(); renderTime(); return void select(t.dataset.card); }
+    if (t.dataset.ancestors) { state.path = t.dataset.ancestors; state.year = null; update(); return fitRoute(t.dataset.ancestors); }
     if (t.dataset.tree) { const id = t.dataset.tree; close(); if (select(id)) centerOn(id); return; }
     const a = t.dataset.fm;
     if (a === 'close') return close();
@@ -672,6 +765,7 @@
   function onChange(e) {
     const a = e.target.dataset.fm;
     if (a === 'color' && e.type === 'change') { state.colorBy = e.target.value; update(); }
+    if (a === 'surname' && e.type === 'change') { state.surname = e.target.value; state.path = null; state.place = null; update(); fitAll(); }
     if (a === 'opacity') { state.planOpacity = e.target.value / 100; planLayer?.setOpacity(map.getZoom() < 13 ? 0 : state.planOpacity); }
   }
 
@@ -718,7 +812,7 @@
 
   function showPerson(id) {
     closePanel();
-    open({ path: id });
+    open({ path: id }).then(() => { if (info.get(id)?.stays.length) openPlace('person:' + id); });
   }
 
   window.addEventListener('popstate', () => close(true));
@@ -726,7 +820,7 @@
     if (e.key !== 'Escape' || !el || el.hidden || !document.querySelector('#panel').hidden) return;
     if ([...document.querySelectorAll('.modal')].some(m => !m.hidden) || document.querySelector('#scanDialog').open) return;
     e.stopImmediatePropagation();
-    if (state.place) openPlace(null); else close();
+    if (state.place) openPlace(state.place.startsWith('person:') ? state.back : null); else close();
   }, true);
   document.querySelector('#mapBtn').addEventListener('click', () => (el && !el.hidden ? close() : open()));
 
