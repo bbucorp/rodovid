@@ -119,3 +119,32 @@ test('selected person shows the chain to the line origin on cards and lines', ()
     assert(!/\\bkin\\b/.test(cardsEl.innerHTML));
   `);
 });
+
+test('default blood scope stops at third cousins by canonical degree; +N expands a branch and the counter follows', () => {
+  const { run } = app();
+  run(`
+    // Пряма лінія: me ← p1 ← p2 ← p3 ← p4 ← p5. Брат p5 (s5) має нащадків d1→d2→d3.
+    people=[person('me',{fatherId:'p1'}),person('p1',{fatherId:'p2'}),person('p2',{fatherId:'p3'}),person('p3',{fatherId:'p4'}),
+      person('p4',{fatherId:'p5'}),person('p5',{fatherId:'p6',motherId:'w6'}),person('p6'),person('w6',{gender:'F'}),
+      person('s5',{fatherId:'p6',motherId:'w6'}),person('d1',{fatherId:'s5'}),person('d2',{fatherId:'d1'}),person('d3',{fatherId:'d2'}),
+      person('s3',{fatherId:'p4'}),person('c1',{fatherId:'s3'}),person('c2',{fatherId:'c1'}),person('c3',{fatherId:'c2'}),person('c4',{fatherId:'c3'})];
+    byId=new Map(people.map(p=>[p.id,p]));lineRoot='me';familyRoot='me';familyMode='blood-spouses';
+    const lim=bloodRelativeIds(people,'me',false,KIN_DEGREE);
+    // p6 на 6 поколінь угору: лише сам предок; p4 (u=4) — до онуків: s3 (d=1), c1 (d=2), але не c2.
+    assert(lim.has('p6'));assert(!lim.has('s5'));
+    assert(lim.has('s3')&&lim.has('c1'));assert(!lim.has('c2'));
+    assert.equal(bloodRelativeIds(people,'me',false).size,17);
+    const hidden=collapsedDescendants(people,'me',lim);
+    assert.equal(hidden.get('c1'),3);assert.equal(hidden.get('p6'),4);assert(!hidden.has('w6'),'one +N per couple of blood ancestors');
+    render();
+    assert.equal($('#treeCount').textContent,lim.size+' / 17');
+    assert(/data-expand="c1"[^>]*>\\+3</.test(cardsEl.innerHTML));
+    expandBranch('c1');
+    assert.equal($('#treeCount').textContent,(lim.size+3)+' / 17');
+    assert(!/data-expand="c1"/.test(cardsEl.innerHTML));
+    // Перехід до прихованої людини розкриває її гілку, а не вимикає фільтр.
+    revealInFamily('d3');
+    assert.equal(familyMode,'blood-spouses');assert(familyScope().has('d3'));
+    setFamilyMode('blood-spouses-all');assert.equal($('#treeCount').textContent,'17 / 17');
+  `);
+});

@@ -731,3 +731,4 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
   .gen-tag small { font-size: 10px; }
 }
 .print .gen-rail, .print .minimap { display: none !important; }
+#viewport.lod-far .card > .expand { display: block !important; transform: translateX(-50%) scale(2.6); transform-origin: 50% 0; bottom: -10px; box-shadow: none; }

@@ -1006,24 +1006,50 @@ async function setPersonReview(p, action, button) {
 }
 
 /* ---------------- фільтр кровної спорідненості ---------------- */
-function bloodRelativeIds(rows, root, withSpouses = false) {
+// За замовчуванням — до троюрідних за канонічним рахунком ступенів: поколінь угору до спільного предка + униз ≤ 6.
+// Від прапрадіда видно ще онуків, від прапрапрадіда — дітей, далі — лише самих предків прямої лінії.
+const KIN_DEGREE = 6;
+// degree — межа ступеня спорідненості (Infinity — усі гілки); open — розкриті гілки: людина з усіма нащадками.
+function bloodRelativeIds(rows, root, withSpouses = false, degree = Infinity, open = null) {
   const index = new Map(rows.map(p => [p.id, p]));
   if (!index.has(root)) return new Set(index.keys());
-  // Спочатку вгору лише по батьках, потім вниз по нащадках усіх цих предків.
+  // Спочатку вгору лише по батьках (з найменшим числом поколінь), потім вниз по нащадках цих предків.
   // Не йдемо вгору від кузенів, їхніх партнерів чи інших нащадків.
-  const ancestors = comparisonAncestors(index, root);
+  const level = new Map([[root, 0]]), up = [root];
+  for (let i = 0; i < up.length; i++) {
+    const p = index.get(up[i]);
+    for (const q of [p.fatherId, p.motherId]) {
+      if (!index.has(q) || level.has(q)) continue;
+      level.set(q, level.get(up[i]) + 1);
+      up.push(q);
+    }
+  }
   const children = new Map();
   for (const p of rows) for (const id of [p.fatherId, p.motherId]) {
     if (!index.has(id)) continue;
     if (!children.has(id)) children.set(id, []);
     children.get(id).push(p.id);
   }
-  const blood = new Set(), queue = [...ancestors];
-  for (let i=0; i<queue.length; i++) {
-    const id = queue[i];
-    if (blood.has(id)) continue;
-    blood.add(id);
-    queue.push(...(children.get(id) || []));
+  // budget — скільки ще поколінь униз дозволено; людина отримує найбільший бюджет з усіх шляхів.
+  const budget = new Map(), queue = [];
+  const offer = (id, b) => { if ((budget.get(id) ?? -1) < b) { budget.set(id, b); queue.push(id); } };
+  for (const [id, u] of level) offer(id, Math.max(0, degree - u));
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i], b = budget.get(id);
+    if (b <= 0) continue;
+    for (const c of children.get(id) || []) offer(c, b - 1);
+  }
+  const blood = new Set(budget.keys());
+  // Розкрита гілка додається, лише якщо її батько чи мати вже видимі (інакше вона висіла б окремо).
+  for (let changed = !!open; changed;) {
+    changed = false;
+    for (const id of open) {
+      const p = index.get(id);
+      if (!p || blood.has(id) || ![p.fatherId, p.motherId].some(q => blood.has(q))) continue;
+      const stack = [id];
+      while (stack.length) { const x = stack.pop(); if (blood.has(x)) continue; blood.add(x); stack.push(...(children.get(x) || [])); }
+      changed = true;
+    }
   }
   if (!withSpouses) return blood;
   // Лише один крок до подружжя/спільного з кровним родичем батька чи матері.
@@ -1043,13 +1069,60 @@ function bloodRelativeIds(rows, root, withSpouses = false) {
   return visible;
 }
 
+// Скільки кровних нащадків приховано під кожною видимою людиною на межі обмеження.
+function collapsedDescendants(rows, root, visible) {
+  const full = bloodRelativeIds(rows, root, false), index = new Map(rows.map(p => [p.id, p]));
+  const children = new Map();
+  for (const p of rows) for (const id of [p.fatherId, p.motherId]) {
+    if (!id) continue;
+    if (!children.has(id)) children.set(id, []);
+    children.get(id).push(p.id);
+  }
+  const out = new Map();
+  for (const id of visible) {
+    // Дитина пари, де обоє — кровні (наприклад, обоє предки), рахується один раз — під першим видимим із батьків.
+    const hiddenKids = (children.get(id) || []).filter(c => full.has(c) && !visible.has(c)
+      && [index.get(c).fatherId, index.get(c).motherId].find(q => visible.has(q) && full.has(q)) === id);
+    if (!full.has(id) || !hiddenKids.length) continue;
+    const seen = new Set(hiddenKids), stack = [...hiddenKids];
+    while (stack.length) for (const c of children.get(stack.pop()) || []) {
+      if (seen.has(c) || !full.has(c)) continue;
+      seen.add(c);
+      stack.push(c);
+    }
+    const n = [...seen].filter(c => !visible.has(c)).length;
+    if (n) out.set(id, n);
+  }
+  return out;
+}
+
+// Розкриті вручну гілки (кнопка «+N») та люди, до яких перейшли з пошуку; скидаються зі зміною кореня.
+let branchOpen = new Set(), branchRoot = null;
+const limitedFamily = () => familyMode === 'blood' || familyMode === 'blood-spouses';
+
 function activeFamilyRoot() {
   return compare?.root || focus?.root || (byId.has(familyRoot) ? familyRoot : lineRoot) || comparisonRoot(people, null);
 }
 
 function familyScope() {
-  return familyMode === 'all' || PRINT ? new Set(people.map(p=>p.id))
-    : bloodRelativeIds(people, activeFamilyRoot(), familyMode === 'blood-spouses');
+  if (familyMode === 'all' || PRINT) return new Set(people.map(p=>p.id));
+  const root = activeFamilyRoot();
+  if (branchRoot !== root) { branchRoot = root; branchOpen = new Set(); }
+  return bloodRelativeIds(people, root, familyMode !== 'blood', limitedFamily() ? KIN_DEGREE : Infinity, branchOpen);
+}
+
+// Розкрити всіх нащадків людини на межі; вигляд лишається прив'язаним до її картки.
+function expandBranch(id) {
+  const before = layout?.pos.get(id);
+  const full = bloodRelativeIds(people, activeFamilyRoot(), false), shown = familyScope();
+  for (const c of childrenOf(id)) if (full.has(c) && !shown.has(c)) branchOpen.add(c);
+  render();
+  const after = layout?.pos.get(id);
+  if (before && after) {
+    view.x += (before.x - after.x) * view.s;
+    view.y += (before.y - after.y) * view.s;
+    applyView();
+  }
 }
 
 // Сфера спорідненості перетинається з фільтром версій і деревом предків.
@@ -1073,7 +1146,7 @@ function syncVisibleStats(visible, chainView) {
 }
 
 function setFamilyMode(mode) {
-  if (!['all','blood','blood-spouses'].includes(mode)) return;
+  if (!['all','blood','blood-spouses','blood-spouses-all'].includes(mode)) return;
   familyMode = mode;
   if (relation && !selectedId) $('#panel').hidden = true;
   clearRelation(false);
@@ -1092,6 +1165,16 @@ $('#familyMode').onchange = e => setFamilyMode(e.target.value);
 // Явний перехід із пошуку чи списку родичів дозволяє переглянути приховану людину.
 function revealInFamily(id) {
   if (familyMode === 'all' || familyScope().has(id) || relation?.nodes.includes(id)) return;
+  // Згорнута далека гілка: розкриваємо її від найближчого видимого предка, фільтр не вимикаємо.
+  if (limitedFamily() && bloodRelativeIds(people, activeFamilyRoot(), familyMode !== 'blood').has(id)) {
+    const scope = familyScope(), seen = new Set(), queue = [id, ...spousesOf(byId.get(id))];
+    for (let i = 0; i < queue.length; i++) for (const q of parentsOf(byId.get(queue[i]))) {
+      if (seen.has(q)) continue;
+      seen.add(q);
+      if (scope.has(q)) branchOpen.add(queue[i]); else queue.push(q);
+    }
+    if (familyScope().has(id)) return;
+  }
   familyMode = 'all';
   if (compare) syncComparisonFilter();
   toast('Фільтр спорідненості вимкнено для переходу до прихованої людини');
@@ -1117,7 +1200,8 @@ function render() {
   if (focus && !chainView) $('#focusText').innerHTML = `Дерево предків: <b>${esc(shortName(byId.get(focus.root)))}</b> · ${visible.size} із ${people.length}`;
   if (visible.size === people.length && !focus) return renderTree(null);
   const allowed = focus && !chainView ? familyScope() : null;
-  const hidden = allowed ? new Map([...visible].map(id => [id, hiddenRelatives(id).filter(x => allowed.has(x)).length])) : null;
+  const hidden = allowed ? new Map([...visible].map(id => [id, hiddenRelatives(id).filter(x => allowed.has(x)).length]))
+    : !chainView && !compare && limitedFamily() ? collapsedDescendants(people, activeFamilyRoot(), visible) : null;
   const P = people, B = byId;
   people = P.filter(p => visible.has(p.id));
   byId = new Map(people.map(p => [p.id, p]));
@@ -1184,7 +1268,7 @@ function renderTree(hidden) {
       <div class="surname">${esc(p.lastName)}</div>
       <div class="years">${esc(years(p))}</div>
       ${reviewBadge(p)}
-      ${hidden && hidden.get(p.id) ? `<button class="expand" data-expand="${p.id}" title="Показати родичів">+${hidden.get(p.id)}</button>` : ''}
+      ${hidden && hidden.get(p.id) ? `<button class="expand" data-expand="${p.id}" title="${focus ? 'Показати родичів' : `Показати ще ${hidden.get(p.id)} нащадків`}" aria-label="${focus ? 'Показати родичів' : `Показати ще ${hidden.get(p.id)} нащадків`}">+${hidden.get(p.id)}</button>` : ''}
     </div>`;
   }).join('');
   navState.bands = bands;
@@ -1263,10 +1347,12 @@ function syncGenRail() {
     rail.innerHTML = bands.map((b) => `<div class="gen-tag${b.level === 0 ? ' own' : ''}"><b>${esc(b.level === null ? 'Покоління' : generationLabel(b.level))}</b>${b.years ? `<small>${esc(b.years)}</small>` : ''}</div>`).join('');
   }
   const h = viewport.clientHeight;
+  // Коли ряди надто тісні, лишаємо кожен k-й підпис (і завжди «моє покоління»).
+  const every = Math.max(1, Math.ceil(26 / ((CH + ROW_GAP) * view.s)));
   [...rail.children].forEach((el, i) => {
-    // Підпис — упритул над верхом карток свого ряду (у межах його смуги), не закриває картки.
     const top = view.y + bands[i].y * view.s;
-    const show = top > 30 && top < h - 8;
+    const lvl = bands[i].level ?? i;
+    const show = top > 30 && top < h - 8 && (lvl === 0 || ((lvl % every) + every) % every === 0);
     el.hidden = !show;
     if (show) el.style.transform = `translateY(${Math.round(top) - 4}px) translateY(-100%)`;
   });
@@ -1535,7 +1621,7 @@ function endPointer(e) {
   const tap = gesture && !gesture.moved && pointers.size === 1;
   pointers.delete(e.pointerId);
   if (tap) {
-    if (gesture.expand) expandFocus(gesture.expand); else if (gesture.card) select(gesture.card); else closePanel();
+    if (gesture.expand) (focus ? expandFocus : expandBranch)(gesture.expand); else if (gesture.card) select(gesture.card); else closePanel();
   }
   if (pointers.size) startGesture(); else { gesture = null; viewport.classList.remove('dragging'); }
 }
